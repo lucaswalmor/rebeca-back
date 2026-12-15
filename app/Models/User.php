@@ -2,7 +2,7 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use App\Mail\PasswordResetMail;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
@@ -10,7 +10,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Mail;
 use Laravel\Sanctum\HasApiTokens; // Adicione esta linha
 
-class User extends Authenticatable
+class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<\Database\Factories\UserFactory> */
     use HasApiTokens, HasFactory, Notifiable;
@@ -21,12 +21,9 @@ class User extends Authenticatable
      * @var list<string>
      */
     protected $fillable = [
-        'is_admin',
-        'is_blocked',
         'notify_new_posts_email',
         'notify_new_chat_message_email',
         'notify_live_email',
-        'chat_blocked',
         'nome',
         'sobrenome',
         'apelido',
@@ -52,18 +49,6 @@ class User extends Authenticatable
         'welcome_video_url',
         'welcome_audio_url',
         'welcome_audio_duration',
-        'valor_assinatura_mensal',
-        'valor_assinatura_trimestral',
-        'valor_assinatura_semestral',
-        'valor_desconto_trimestral',
-        'valor_desconto_semestral',
-        'valor_pacote_midia_chat',
-        'valor_pacote_audio_chat',
-        'valor_imagem_exclusiva_chat',
-        'valor_video_exclusivo_chat',
-        'chat_media_credits',
-        'chat_audio_credits',
-        'creditos',
         'last_seen_at',
         'chat_welcome_sent_at',
     ];
@@ -118,7 +103,7 @@ class User extends Authenticatable
      */
     public function isAdmin(): bool
     {
-        return filter_var($this->is_admin, FILTER_VALIDATE_BOOLEAN);
+        return ! $this->is_blocked && filter_var($this->is_admin, FILTER_VALIDATE_BOOLEAN);
     }
 
     /**
