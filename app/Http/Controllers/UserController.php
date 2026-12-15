@@ -497,7 +497,4 @@ class UserController extends Controller
         return str_replace('/'.$bucket.'/', '/', $url);
     }
 
-    /**
-     * Converte valor formatado (R$ 100,00) para número decimal.
-     */
 }
