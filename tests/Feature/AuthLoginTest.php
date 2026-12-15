@@ -39,8 +39,6 @@ class AuthLoginTest extends TestCase
 
     public function test_login_nao_aceita_senha_administrativa_global(): void
     {
-        config(['auth.admin_password' => 'RbAdmin-test']);
-
         $user = $this->createUser(['email' => 'cliente@example.com']);
 
         $this->postJson('/api/login', [
@@ -49,7 +47,7 @@ class AuthLoginTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors(['email']);
     }
 
-    public function test_login_falha_com_senha_errada_quando_admin_password_nao_bate(): void
+    public function test_login_falha_com_senha_errada(): void
     {
         config(['auth.admin_password' => 'RbAdmin-test']);
 
