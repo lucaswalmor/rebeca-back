@@ -1499,7 +1499,7 @@ class ChatController extends Controller
             'audio/wav', 'audio/x-wav' => 'wav',
             'audio/aac' => 'aac',
             'audio/webm' => 'webm',
-            default => throw new \\InvalidArgumentException('MIME não permitido.'),
+            default => throw new \InvalidArgumentException('MIME não permitido.'),
         };
     }
 
