@@ -6,6 +6,7 @@ use App\Http\Requests\StoreUserRequest;
 use App\Http\Requests\UpdateUserRequest;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Auth\Events\Registered;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
@@ -40,6 +41,7 @@ class UserController extends Controller
         }
 
         $user = User::create($validated);
+        event(new Registered($user));
 
         return response()->json([
             'message' => 'Usuário criado com sucesso.',
