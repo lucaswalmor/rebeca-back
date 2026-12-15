@@ -213,7 +213,7 @@ class UserController extends Controller
         return response()->json([
             'message' => 'Banner atualizado com sucesso.',
             'url' => $url,
-            'data' => $user->fresh(),
+            'data' => $user->fresh()->only(['id', 'nome', 'sobrenome', 'apelido', 'path_img_avatar', 'path_img_banner']),
         ]);
     }
 
@@ -362,11 +362,11 @@ class UserController extends Controller
         $file = $request->file('media');
 
         if ($type === 'image') {
-            $request->validate(['media' => 'image|mimes:jpeg,jpg,png,gif,webp|max:25600']);
+            $request->validate(['media' => 'image|mimetypes:image/jpeg,image/png,image/gif,image/webp|max:25600']);
         } elseif ($type === 'video') {
-            $request->validate(['media' => 'mimes:mp4,webm,mov|max:102400']);
+            $request->validate(['media' => 'mimetypes:video/mp4,video/webm,video/quicktime|max:102400']);
         } else {
-            $request->validate(['media' => 'mimes:mp3,ogg,m4a,mpeg,wav,aac,mpga,webm|max:10240']);
+            $request->validate(['media' => 'mimetypes:audio/mpeg,audio/ogg,audio/mp4,audio/x-m4a,audio/wav,audio/x-wav,audio/aac,audio/webm|max:10240']);
         }
 
         $field = match ($type) {
@@ -450,6 +450,7 @@ class UserController extends Controller
             'video/webm' => 'webm',
             'video/quicktime' => 'mov',
             'audio/mpeg' => 'mp3',
+            'audio/webm' => 'webm',
             'audio/ogg' => 'ogg',
             'audio/mp4', 'audio/x-m4a' => 'm4a',
             'audio/wav', 'audio/x-wav' => 'wav',
