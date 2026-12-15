@@ -125,19 +125,6 @@ class UserController extends Controller
             $validated['password'] = Hash::make($validated['password']);
         }
 
-        // Converter valores de assinatura se vierem formatados
-        if (isset($validated['valor_assinatura_mensal']) && is_string($validated['valor_assinatura_mensal'])) {
-            $validated['valor_assinatura_mensal'] = $this->converterValorFormatado($validated['valor_assinatura_mensal']);
-        }
-
-        if (isset($validated['valor_assinatura_trimestral']) && is_string($validated['valor_assinatura_trimestral'])) {
-            $validated['valor_assinatura_trimestral'] = $this->converterValorFormatado($validated['valor_assinatura_trimestral']);
-        }
-
-        if (isset($validated['valor_assinatura_semestral']) && is_string($validated['valor_assinatura_semestral'])) {
-            $validated['valor_assinatura_semestral'] = $this->converterValorFormatado($validated['valor_assinatura_semestral']);
-        }
-
         $user->update($validated);
 
         return response()->json([
@@ -506,13 +493,4 @@ class UserController extends Controller
     /**
      * Converte valor formatado (R$ 100,00) para número decimal.
      */
-    private function converterValorFormatado(string $valorFormatado): float
-    {
-        // Remove "R$", espaços, pontos (separadores de milhar) e substitui vírgula por ponto
-        $valorLimpo = preg_replace('/R\$\s*/', '', $valorFormatado);
-        $valorLimpo = str_replace('.', '', $valorLimpo);
-        $valorLimpo = str_replace(',', '.', $valorLimpo);
-
-        return (float) $valorLimpo;
-    }
 }
