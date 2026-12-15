@@ -11,13 +11,13 @@ class AdminUserSeeder extends Seeder
 {
     public function run(): void
     {
-        if (app()->environment('production') && ! env('RUN_ADMIN_USER_SEEDER', false)) {
+        if (app()->environment('production') && ! config('services.admin_seed.enabled', false)) {
             $this->command?->warn('AdminUserSeeder ignorado em produção. Defina RUN_ADMIN_USER_SEEDER=true para execução explícita.');
             return;
         }
 
-        $email = (string) env('ADMIN_SEED_EMAIL', '');
-        $password = (string) env('ADMIN_SEED_PASSWORD', '');
+        $email = (string) config('services.admin_seed.email', '');
+        $password = (string) config('services.admin_seed.password', '');
 
         if ($email === '' || $password === '') {
             throw new RuntimeException('Defina ADMIN_SEED_EMAIL e ADMIN_SEED_PASSWORD para criar o administrador.');
