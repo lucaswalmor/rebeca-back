@@ -17,7 +17,7 @@ class PostAccessTest extends TestCase
 
     private function createUser(array $overrides = []): User
     {
-        return User::create(array_merge([
+        $user = User::create(array_merge([
             'nome' => 'Teste',
             'sobrenome' => 'User',
             'apelido' => 'teste'.uniqid(),
@@ -27,6 +27,12 @@ class PostAccessTest extends TestCase
             'data_nascimento' => '1990-01-01',
             'is_admin' => false,
         ], $overrides));
+        if (array_key_exists('is_admin', $overrides)) {
+            $user->is_admin = (bool) $overrides['is_admin'];
+            $user->save();
+        }
+
+        return $user;
     }
 
     private function createPostWithMedia(User $author): Post
