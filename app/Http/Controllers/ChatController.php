@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class ChatController extends Controller
@@ -193,10 +194,10 @@ class ChatController extends Controller
             'user_ids.*' => 'integer|exists:users,id',
             'titulo' => 'nullable|string|max:200',
             'body' => 'nullable|string|max:5000',
-            'media' => 'nullable|file|mimes:mp3,ogg,m4a,mpeg,wav,aac,mpga,webm|max:10240',
+            'media' => 'nullable|file|mimetypes:audio/mpeg,audio/ogg,audio/mp4,audio/x-m4a,audio/wav,audio/x-wav,audio/aac,audio/webm|max:10240',
             'audio_duration' => 'nullable|integer|min:1|max:60',
             'media_files' => 'nullable|array|max:10',
-            'media_files.*' => 'file|mimes:jpeg,jpg,png,gif,webp,mp4,webm,mov|max:102400',
+            'media_files.*' => 'file|mimetypes:image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime',
             'is_locked' => 'nullable|boolean',
             'price' => 'nullable|numeric|min:2|max:100',
         ]);
@@ -276,6 +277,12 @@ class ChatController extends Controller
             $textBody = $body;
         }
 
+        foreach ($mediaFiles as $mediaFile) {
+            $mime = $mediaFile->getMimeType();
+            $maxKb = str_starts_with((string) $mime, 'video/') ? 102400 : 25600;
+            validator(['media' => $mediaFile], ['media' => ['required', 'file', "max:{$maxKb}"]])->validate();
+        }
+
         $audioBinary = null;
         $audioExt = 'webm';
         $audioDuration = (int) ($data['audio_duration'] ?? 0);
@@ -283,7 +290,7 @@ class ChatController extends Controller
         if ($hasAudio) {
             $file = $request->file('media');
             $audioBinary = file_get_contents($file->getRealPath());
-            $audioExt = $file->getClientOriginalExtension() ?: 'webm';
+            $audioExt = $this->extensionForMime($file->getMimeType());
             if ($audioDuration < 1) {
                 $audioDuration = 1;
             }
@@ -292,13 +299,12 @@ class ChatController extends Controller
         $preparedMedia = [];
         foreach ($mediaFiles as $file) {
             $mime = (string) $file->getMimeType();
-            $isVideo = str_starts_with($mime, 'video/')
-                || in_array(strtolower((string) $file->getClientOriginalExtension()), ['mp4', 'webm', 'mov'], true);
+            $isVideo = str_starts_with($mime, 'video/');
 
             $preparedMedia[] = [
                 'type' => $isVideo ? 'video' : 'image',
                 'binary' => file_get_contents($file->getRealPath()),
-                'ext' => $file->getClientOriginalExtension() ?: ($isVideo ? 'mp4' : 'jpg'),
+                'ext' => $this->extensionForMime($mime),
                 'label' => $isVideo ? 'Vídeo' : 'Foto',
             ];
         }
@@ -841,7 +847,7 @@ class ChatController extends Controller
             'type' => 'required|in:text,image,video,audio',
             'body' => 'nullable|string|max:5000',
             'reply_to_id' => 'nullable|integer|exists:messages,id',
-            'media' => 'nullable|file|mimes:jpeg,jpg,png,gif,webp,mp4,webm,mov,mp3,ogg,m4a,mpeg,wav,aac,mpga',
+            'media' => 'nullable|file|mimetypes:image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/ogg,audio/mp4,audio/x-m4a,audio/wav,audio/x-wav,audio/aac,audio/webm',
             'is_locked' => 'nullable|boolean',
             'price' => 'nullable|numeric|min:2|max:100',
         ]);
@@ -873,6 +879,26 @@ class ChatController extends Controller
             throw ValidationException::withMessages(['media' => 'Arquivo de mídia é obrigatório.']);
         }
 
+        if ($request->hasFile('media')) {
+            $mime = $request->file('media')->getMimeType();
+            $expected = match ($type) {
+                'image' => str_starts_with((string) $mime, 'image/'),
+                'video' => str_starts_with((string) $mime, 'video/'),
+                'audio' => str_starts_with((string) $mime, 'audio/'),
+                default => false,
+            };
+            if (! $expected) {
+                throw ValidationException::withMessages(['media' => 'O tipo real do arquivo não corresponde à mídia selecionada.']);
+            }
+            $maxKb = match ($type) {
+                'image' => 25600,
+                'video' => 102400,
+                'audio' => 10240,
+                default => 0,
+            };
+            validator(['media' => $request->file('media')], ['media' => ['required', 'file', "max:{$maxKb}"]])->validate();
+        }
+
         if ($type === 'audio') {
             $duration = (int) $request->input('body', 0);
             if ($duration < 1 || $duration > $maxAudioSeconds) {
@@ -899,18 +925,7 @@ class ChatController extends Controller
                 ], 402);
             }
 
-            $file = $request->file('media');
-            $maxKb = $type === 'video'
-                ? (int) config('chat.subscriber_video_max_kb')
-                : (int) config('chat.subscriber_image_max_kb');
-
-            if ($file->getSize() > $maxKb * 1024) {
-                $limitLabel = $type === 'video' ? '100MB' : '25MB';
-
-                throw ValidationException::withMessages([
-                    'media' => "Arquivo muito grande. Limite para assinantes: {$limitLabel}.",
-                ]);
-            }
+            // O limite de tamanho já é aplicado para todos os usuários acima.
         }
 
         if (! $user->isAdmin() && $type === 'audio') {
@@ -930,13 +945,7 @@ class ChatController extends Controller
                 ], 402);
             }
 
-            $file = $request->file('media');
-            $maxKb = (int) config('chat.subscriber_audio_max_kb', 10 * 1024);
-            if ($file->getSize() > $maxKb * 1024) {
-                throw ValidationException::withMessages([
-                    'media' => 'Áudio muito grande. Limite: 10MB.',
-                ]);
-            }
+            // O limite de tamanho já é aplicado para todos os usuários acima.
         }
 
         if ($request->filled('reply_to_id')) {
@@ -955,8 +964,8 @@ class ChatController extends Controller
 
         if ($request->hasFile('media')) {
             $file = $request->file('media');
-            $ext = $file->getClientOriginalExtension() ?: ($type === 'audio' ? 'webm' : 'bin');
-            $mediaPath = 'chat/'.$conversation->id.'/'.time().'_'.uniqid().'.'.$ext;
+            $ext = $this->extensionForMime($file->getMimeType());
+            $mediaPath = 'chat/'.$conversation->id.'/'.Str::uuid().'.'.$ext;
             Storage::disk('s3')->put($mediaPath, file_get_contents($file->getRealPath()), 'public');
             $mediaUrl = rtrim((string) env('AWS_URL'), '/').'/'.$mediaPath;
         }
@@ -1474,4 +1483,25 @@ class ChatController extends Controller
             ]);
         }
     }
+    private function extensionForMime(?string $mime): string
+    {
+        return match ($mime) {
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/gif' => 'gif',
+            'image/webp' => 'webp',
+            'video/mp4' => 'mp4',
+            'video/webm' => 'webm',
+            'video/quicktime' => 'mov',
+            'audio/mpeg' => 'mp3',
+            'audio/ogg' => 'ogg',
+            'audio/mp4', 'audio/x-m4a' => 'm4a',
+            'audio/wav', 'audio/x-wav' => 'wav',
+            'audio/aac' => 'aac',
+            'audio/webm' => 'webm',
+            default => throw new \\InvalidArgumentException('MIME não permitido.'),
+        };
+    }
+
+
 }
