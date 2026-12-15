@@ -47,4 +47,39 @@ class AdminUserController extends Controller
             ],
         ]);
     }
+    public function updatePricing(Request $request, User $user)
+    {
+        $validated = $request->validate([
+            'valor_assinatura_mensal' => ['sometimes', 'numeric', 'min:0'],
+            'valor_assinatura_trimestral' => ['sometimes', 'numeric', 'min:0'],
+            'valor_assinatura_semestral' => ['sometimes', 'numeric', 'min:0'],
+            'valor_desconto_trimestral' => ['sometimes', 'numeric', 'between:0,100'],
+            'valor_desconto_semestral' => ['sometimes', 'numeric', 'between:0,100'],
+            'valor_pacote_midia_chat' => ['sometimes', 'numeric', 'min:0'],
+            'valor_pacote_audio_chat' => ['sometimes', 'numeric', 'min:0'],
+            'valor_imagem_exclusiva_chat' => ['sometimes', 'numeric', 'min:0'],
+            'valor_video_exclusivo_chat' => ['sometimes', 'numeric', 'min:0'],
+        ]);
+
+        $old = [];
+        foreach (array_keys($validated) as $field) {
+            $old[$field] = $user->{$field};
+            $user->{$field} = $validated[$field];
+        }
+        $user->save();
+
+        Log::info('admin_user_pricing_updated', [
+            'actor_user_id' => $request->user()?->id,
+            'target_user_id' => $user->id,
+            'old' => $old,
+            'new' => $validated,
+            'ip' => $request->ip(),
+        ]);
+
+        return response()->json([
+            'message' => 'Preços atualizados.',
+            'data' => $user->only(['id', ...array_keys($validated)]),
+        ]);
+    }
+
 }
