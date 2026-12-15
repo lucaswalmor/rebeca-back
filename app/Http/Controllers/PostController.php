@@ -13,6 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class PostController extends Controller
 {
@@ -256,9 +257,19 @@ class PostController extends Controller
         $isPreview = $request->boolean('is_preview');
 
         $request->validate([
-            'media' => 'required|array|max:50',
-            'media.*' => 'required|file|mimes:jpeg,jpg,png,gif,webp,mp4,webm,mov',
+            'media' => ['required', 'array', 'max:50'],
+            'media.*' => [
+                'required',
+                'file',
+                'mimetypes:image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime',
+            ],
         ]);
+
+        foreach ($request->file('media') as $file) {
+            $mime = $file->getMimeType();
+            $maxKb = str_starts_with((string) $mime, 'video/') ? 102400 : 20480;
+            validator(['media' => $file], ['media' => ['required', 'file', "max:{$maxKb}"]])->validate();
+        }
 
         if ($isPreview) {
             $existingPreviews = $post->media()->where('is_preview', true)->get();
@@ -275,15 +286,26 @@ class PostController extends Controller
 
         foreach ($request->file('media') as $file) {
             $ordem++;
-            $extension = strtolower($file->getClientOriginalExtension());
-            $tipo = in_array($extension, ['mp4', 'webm', 'mov']) ? 'video' : 'image';
+            $mime = $file->getMimeType();
+            $extensions = [
+                'image/jpeg' => 'jpg',
+                'image/png' => 'png',
+                'image/gif' => 'gif',
+                'image/webp' => 'webp',
+                'video/mp4' => 'mp4',
+                'video/webm' => 'webm',
+                'video/quicktime' => 'mov',
+            ];
+            $extension = $extensions[$mime] ?? null;
+            abort_unless($extension !== null, 422, 'Tipo de arquivo não permitido.');
+            $tipo = str_starts_with($mime, 'video/') ? 'video' : 'image';
             $folder = $isPreview ? 'preview' : 'media';
-            $path = "posts/{$post->id}/{$folder}/".time().'_'.$ordem.'_'.$file->getClientOriginalName();
+            $path = "posts/{$post->id}/{$folder}/".Str::uuid().'.'.$extension;
 
             Log::info('post_media_upload_file_started', [
                 'post_id' => $post->id,
                 'path' => $path,
-                'file_name' => $file->getClientOriginalName(),
+                'file_name' => 'redacted',
                 'file_size' => $file->getSize(),
                 'mime_type' => $file->getMimeType(),
                 'is_preview' => $isPreview,
