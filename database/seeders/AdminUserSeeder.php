@@ -3,42 +3,37 @@
 namespace Database\Seeders;
 
 use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
+use RuntimeException;
 
 class AdminUserSeeder extends Seeder
 {
-    /**
-     * Run the database seeds.s
-     */
     public function run(): void
     {
-        User::firstOrCreate(
-            ['email' => 'rehantuness6@gmail.com'],
-            [
-                'is_admin' => true,
-                'nome' => 'Rebeca',
-                'sobrenome' => 'Antunes',
-                'apelido' => 'becaLima007',
-                'email' => 'becalima007@icloud.com',
-                'password' => Hash::make('191201Re!'),
-                'telefone' => '34996536393',
-                'data_nascimento' => '2001-12-19',
-                'instagram' => 'https://www.instagram.com/becalima007',
-                'tiktok' => 'https://www.tiktok.com/@becalima0007',
-                'facebook' => 'https://www.facebook.com/becalima007',
-                'telegram' => '',
-                'whatsapp' => '34996536393',
-                'x_twitter' => 'https://x.com/becalima007',
-                'privacy' => 'https://privacy.com.br/@Becalima007',
-                'sobre' => 'Sou uma pessoa que gosta de programar e de jogar video games.',
-                'valor_assinatura_mensal' => 100.00,
-                'valor_assinatura_trimestral' => 250.00,
-                'valor_assinatura_semestral' => 450.00,
-                'valor_desconto_trimestral' => 0.00,
-                'valor_desconto_semestral' => 0.00,
-            ]
-        );
+        if (app()->environment('production') && ! env('RUN_ADMIN_USER_SEEDER', false)) {
+            $this->command?->warn('AdminUserSeeder ignorado em produção. Defina RUN_ADMIN_USER_SEEDER=true para execução explícita.');
+            return;
+        }
+
+        $email = (string) env('ADMIN_SEED_EMAIL', '');
+        $password = (string) env('ADMIN_SEED_PASSWORD', '');
+
+        if ($email === '' || $password === '') {
+            throw new RuntimeException('Defina ADMIN_SEED_EMAIL e ADMIN_SEED_PASSWORD para criar o administrador.');
+        }
+
+        $user = User::firstOrNew(['email' => $email]);
+        $user->nome = $user->nome ?: 'Administrador';
+        $user->sobrenome = $user->sobrenome ?: 'Rebeca';
+        $user->apelido = $user->apelido ?: 'admin';
+        $user->telefone = $user->telefone ?: '00000000000';
+        $user->data_nascimento = $user->data_nascimento ?: '1990-01-01';
+        $user->password = Hash::make($password);
+        $user->is_admin = true;
+        $user->is_blocked = false;
+        $user->save();
+
+        $this->command?->info("Administrador {$email} provisionado.");
     }
 }
