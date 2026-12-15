@@ -120,12 +120,19 @@ class UserController extends Controller
             'instagram', 'telegram', 'whatsapp', 'x_twitter', 'tiktok', 'facebook', 'privacy', 'sobre',
         ]);
 
+        $emailChanged = isset($validated['email']) && $validated['email'] !== $user->email;
+
         // Hash da senha se fornecida
         if (isset($validated['password'])) {
             $validated['password'] = Hash::make($validated['password']);
         }
 
         $user->update($validated);
+
+        if ($emailChanged) {
+            $user->forceFill(['email_verified_at' => null])->save();
+            $user->sendEmailVerificationNotification();
+        }
 
         return response()->json([
             'message' => 'Usuário atualizado com sucesso.',
