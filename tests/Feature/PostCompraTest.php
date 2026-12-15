@@ -17,7 +17,7 @@ class PostCompraTest extends TestCase
 
     private function createUser(array $overrides = []): User
     {
-        return User::create(array_merge([
+        $user = User::create(array_merge([
             'nome' => 'Teste',
             'sobrenome' => 'User',
             'apelido' => 'teste'.uniqid(),
@@ -27,6 +27,9 @@ class PostCompraTest extends TestCase
             'data_nascimento' => '1990-01-01',
             'is_admin' => false,
         ], $overrides));
+        $user->email_verified_at = now();
+        $user->save();
+        return $user;
     }
 
     private function createSubscriberWithPost(): array
