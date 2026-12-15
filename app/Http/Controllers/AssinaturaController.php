@@ -27,12 +27,9 @@ class AssinaturaController extends Controller
             'valor' => 'required|numeric|min:0',
         ]);
 
-        // Debug: Log dos dados recebidos
-        Log::info('Dados recebidos para gerar link:', [
+        Log::info('infinitepay_checkout_link_requested', [
             'plano' => $request->plano,
-            'valor' => $request->valor,
             'user_id' => Auth::id(),
-            'all_data' => $request->all(),
         ]);
 
         try {
@@ -117,11 +114,9 @@ class AssinaturaController extends Controller
                 ],
             ];
 
-            // Debug: Log do payload que será enviado
-            Log::info('Payload para InfinitePay:', [
-                'payload' => $payload,
-                'valor_original' => $request->valor,
-                'valor_em_centavos' => intval($request->valor * 100),
+            Log::info('infinitepay_checkout_link_request_sent', [
+                'assinatura_id' => $assinatura->id,
+                'order_nsu' => $orderNsu,
             ]);
 
             // Fazer requisição para a API da InfinitePay
@@ -130,10 +125,9 @@ class AssinaturaController extends Controller
             if ($response->successful()) {
                 $data = $response->json();
 
-                // Debug: Log da resposta para entender a estrutura
-                Log::info('Resposta InfinitePay:', [
-                    'status' => $response->status(),
-                    'data' => $data,
+                Log::info('infinitepay_checkout_link_response', [
+                    'http_status' => $response->status(),
+                    'assinatura_id' => $assinatura->id,
                 ]);
 
                 // Extrair o link de diferentes possibilidades
@@ -175,8 +169,7 @@ class AssinaturaController extends Controller
                     return response()->json([
                         'success' => false,
                         'message' => 'Link de pagamento não encontrado na resposta da API',
-                        'response_data' => $data,
-                        'possible_keys_checked' => $possibleKeys,
+                        'message' => 'Não foi possível identificar o link de pagamento retornado.',
                     ], 400);
                 }
 
@@ -198,7 +191,7 @@ class AssinaturaController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => 'Erro ao gerar link de pagamento',
-                    'error' => $response->body(),
+                    'message' => 'Erro ao gerar link de pagamento.',
                 ], 400);
             }
 
@@ -362,7 +355,7 @@ class AssinaturaController extends Controller
                 }
 
                 if ($response->getStatusCode() >= 400) {
-                    throw new \\RuntimeException('Falha ao processar evento de pagamento.');
+                    throw new \RuntimeException('Falha ao processar evento de pagamento.');
                 }
 
                 DB::table('infinitepay_webhook_events')
@@ -371,14 +364,14 @@ class AssinaturaController extends Controller
 
                 return $response;
             });
-        } catch (\\Illuminate\\Validation\\ValidationException $e) {
+        } catch (\Illuminate\Validation\ValidationException $e) {
             Log::warning('infinitepay_webhook_validation_failed', [
                 'fields' => array_keys($e->errors()),
                 'ip' => $request->ip(),
             ]);
 
             return response()->json(['message' => 'Dados inválidos.'], 400);
-        } catch (\\Throwable $e) {
+        } catch (\Throwable $e) {
             Log::error('infinitepay_webhook_processing_failed', [
                 'message' => $e->getMessage(),
                 'ip' => $request->ip(),
@@ -401,9 +394,9 @@ class AssinaturaController extends Controller
 
         try {
             // Log dos dados recebidos
-            Log::info('Dados recebidos para processar checkout success:', [
-                'dados' => $request->all(),
-                'headers' => $request->headers->all(),
+            Log::info('infinitepay_checkout_return_received', [
+                'order_nsu' => $request->input('order_nsu'),
+                'transaction_nsu' => $request->input('transaction_nsu'),
             ]);
 
             // Compra de post avulso
