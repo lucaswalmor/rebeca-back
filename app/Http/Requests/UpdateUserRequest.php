@@ -64,18 +64,6 @@ class UpdateUserRequest extends FormRequest
             'email.unique' => 'Este email já está cadastrado.',
             'password.min' => 'A senha deve ter no mínimo 6 caracteres.',
             'data_nascimento.date' => 'A data de nascimento deve ser uma data válida.',
-            'valor_assinatura_mensal.numeric' => 'O valor da assinatura mensal deve ser um número.',
-            'valor_assinatura_mensal.min' => 'O valor da assinatura mensal não pode ser negativo.',
-            'valor_assinatura_trimestral.numeric' => 'O valor da assinatura trimestral deve ser um número.',
-            'valor_assinatura_trimestral.min' => 'O valor da assinatura trimestral não pode ser negativo.',
-            'valor_assinatura_semestral.numeric' => 'O valor da assinatura semestral deve ser um número.',
-            'valor_assinatura_semestral.min' => 'O valor da assinatura semestral não pode ser negativo.',
-            'valor_desconto_trimestral.numeric' => 'O valor do desconto trimestral deve ser um número.',
-            'valor_desconto_trimestral.min' => 'O valor do desconto trimestral não pode ser negativo.',
-            'valor_desconto_trimestral.max' => 'O valor do desconto trimestral não pode ser maior que 100%.',
-            'valor_desconto_semestral.numeric' => 'O valor do desconto semestral deve ser um número.',
-            'valor_desconto_semestral.min' => 'O valor do desconto semestral não pode ser negativo.',
-            'valor_desconto_semestral.max' => 'O valor do desconto semestral não pode ser maior que 100%.',
         ];
     }
 }
