@@ -62,6 +62,21 @@ class SecurityHardeningTest extends TestCase
         $created = User::query()->latest('id')->first();
         $this->assertFalse((bool) $created->is_admin);
         $this->assertFalse((bool) $created->is_blocked);
+
+        $registrationEmail = uniqid('register_', true).'@example.com';
+        $this->postJson('/api/register', [
+            'nome' => 'Cadastro',
+            'sobrenome' => 'Teste',
+            'apelido' => 'cadastro-'.uniqid(),
+            'email' => $registrationEmail,
+            'password' => 'password123',
+            'telefone' => '11999999999',
+            'data_nascimento' => '1990-01-01',
+            'is_admin' => true,
+        ])->assertCreated();
+
+        $registered = User::where('email', $registrationEmail)->firstOrFail();
+        $this->assertFalse((bool) $registered->is_admin);
     }
 
     public function test_user_cannot_update_delete_or_upload_banner_for_another_user(): void
@@ -96,6 +111,11 @@ class SecurityHardeningTest extends TestCase
         $this->actingAs($user, 'sanctum')
             ->patchJson('/api/admin/users/'.$user->id.'/role', ['is_admin' => true])
             ->assertForbidden();
+
+        $this->actingAs($user, 'sanctum')->getJson('/api/admin/assinantes')->assertForbidden();
+        $this->actingAs($user, 'sanctum')->getJson('/api/admin/ai-chat')->assertForbidden();
+        $this->actingAs($user, 'sanctum')->getJson('/api/admin/whatsapp')->assertForbidden();
+        $this->actingAs($user, 'sanctum')->getJson('/api/admin/lives/current')->assertForbidden();
 
         $this->actingAs($user, 'sanctum')
             ->postJson('/api/posts', ['description' => 'Post não autorizado'])
