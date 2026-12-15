@@ -57,6 +57,7 @@ Route::get('/users/apelido/{apelido}', [UserController::class, 'findByApelido'])
 
 // Rotas de administração de usuários
 Route::middleware(['auth:sanctum', 'can:admin'])->patch('/admin/users/{user}/role', [\App\Http\Controllers\AdminUserController::class, 'updateRole']);
+Route::middleware(['auth:sanctum', 'can:admin'])->patch('/admin/users/{user}/pricing', [\App\Http\Controllers\AdminUserController::class, 'updatePricing']);
 
 // Rotas de usuários
 Route::middleware('auth:sanctum')->group(function () {
