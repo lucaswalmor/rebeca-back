@@ -15,7 +15,7 @@ class WhatsAppInstanceTest extends TestCase
 
     private function createUser(array $overrides = []): User
     {
-        return User::query()->create(array_merge([
+        $user = User::query()->create(array_merge([
             'nome' => 'Teste',
             'sobrenome' => 'User',
             'apelido' => 'teste'.uniqid(),
@@ -26,6 +26,11 @@ class WhatsAppInstanceTest extends TestCase
             'is_admin' => false,
             'chat_media_credits' => 0,
         ], $overrides));
+        if (array_key_exists('is_admin', $overrides)) {
+            $user->is_admin = (bool) $overrides['is_admin'];
+            $user->save();
+        }
+        return $user;
     }
 
     public function test_subscriber_cannot_access_whatsapp_settings(): void
