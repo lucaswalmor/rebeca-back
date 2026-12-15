@@ -36,9 +36,10 @@ class AiChatTest extends TestCase
             'is_admin' => false,
             'chat_media_credits' => 0,
         ], $overrides));
-        if (array_key_exists('is_admin', $overrides)) {
-            $user->is_admin = (bool) $overrides['is_admin'];
-            $user->save();
+        foreach (['is_admin', 'is_blocked', 'chat_blocked', 'creditos', 'chat_media_credits', 'chat_audio_credits'] as $field) {
+            if (array_key_exists($field, $overrides)) {
+                $user->{$field} = $overrides[$field];
+            }
         }
         $user->email_verified_at = now();
         $user->save();
