@@ -109,7 +109,7 @@ Route::middleware(['auth:sanctum', 'verified'])
     });
 
 // Rotas de likes
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'verified'])
     ->controller(PostLikeController::class)
     ->group(function () {
         Route::post('/posts/{id}/like', 'toggle');
@@ -138,7 +138,7 @@ Route::middleware(['auth:sanctum', 'verified'])
 Route::post('/assinaturas/processar-checkout-success', [AssinaturaController::class, 'processarCheckoutSuccess']);
 
 // Rotas de assinaturas (autenticadas)
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'verified'])
     ->controller(AssinaturaController::class)
     ->group(function () {
         Route::post('/assinaturas/gerar-link-pagamento', 'gerarLinkPagamento');
