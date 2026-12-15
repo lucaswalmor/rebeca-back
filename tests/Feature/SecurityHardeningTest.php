@@ -46,6 +46,12 @@ class SecurityHardeningTest extends TestCase
         $this->assertFalse($actor->fresh()->is_admin);
 
         $this->actingAs($actor, 'sanctum')
+            ->putJson('/api/users/'.$actor->id, ['is_admin' => true, 'is_blocked' => true])
+            ->assertOk();
+        $this->assertFalse((bool) $actor->fresh()->is_admin);
+        $this->assertFalse((bool) $actor->fresh()->is_blocked);
+
+        $this->actingAs($actor, 'sanctum')
             ->postJson('/api/users', [
                 'nome' => 'Novo',
                 'sobrenome' => 'Usuário',
@@ -96,6 +102,12 @@ class SecurityHardeningTest extends TestCase
         $this->actingAs($actor, 'sanctum')
             ->postJson('/api/users/'.$target->id.'/upload-banner', [
                 'banner' => UploadedFile::fake()->image('banner.jpg'),
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($actor, 'sanctum')
+            ->postJson('/api/users/'.$target->id.'/upload-avatar', [
+                'avatar' => UploadedFile::fake()->image('avatar.jpg'),
             ])
             ->assertForbidden();
     }
