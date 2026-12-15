@@ -257,7 +257,7 @@ class UserController extends Controller
         return response()->json([
             'message' => 'Avatar atualizado com sucesso.',
             'url' => $url,
-            'data' => $user->fresh(),
+            'data' => $user->fresh()->only(['id', 'nome', 'sobrenome', 'apelido', 'path_img_avatar', 'path_img_banner']),
         ]);
     }
 
@@ -299,7 +299,7 @@ class UserController extends Controller
             'message' => 'Wallpaper do chat atualizado com sucesso.',
             'type' => $type,
             'url' => $urlToSave,
-            'data' => $user->fresh(),
+            'data' => $user->fresh()->only(['id', 'nome', 'sobrenome', 'apelido', 'path_img_avatar', 'path_img_banner']),
         ]);
     }
 
@@ -326,7 +326,7 @@ class UserController extends Controller
         return response()->json([
             'message' => 'Wallpaper removido com sucesso.',
             'type' => $type,
-            'data' => $user->fresh(),
+            'data' => $user->fresh()->only(['id', 'nome', 'sobrenome', 'apelido', 'path_img_avatar', 'path_img_banner']),
         ]);
     }
 
@@ -385,7 +385,7 @@ class UserController extends Controller
             'type' => $type,
             'url' => $url,
             'audio_duration' => $user->fresh()->welcome_audio_duration,
-            'data' => $user->fresh(),
+            'data' => $user->fresh()->only(['id', 'nome', 'sobrenome', 'apelido', 'path_img_avatar', 'path_img_banner']),
         ]);
     }
 
@@ -422,7 +422,7 @@ class UserController extends Controller
         return response()->json([
             'message' => 'Mídia removida com sucesso.',
             'type' => $type,
-            'data' => $user->fresh(),
+            'data' => $user->fresh()->only(['id', 'nome', 'sobrenome', 'apelido', 'path_img_avatar', 'path_img_banner']),
         ]);
     }
 
