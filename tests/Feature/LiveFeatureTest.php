@@ -16,7 +16,7 @@ class LiveFeatureTest extends TestCase
 
     private function createUser(array $overrides = []): User
     {
-        return User::create(array_merge([
+        $user = User::create(array_merge([
             'nome' => 'Teste',
             'sobrenome' => 'User',
             'apelido' => 'teste'.uniqid(),
@@ -27,6 +27,12 @@ class LiveFeatureTest extends TestCase
             'is_admin' => false,
             'creditos' => 0,
         ], $overrides));
+        if (array_key_exists('is_admin', $overrides)) {
+            $user->is_admin = (bool) $overrides['is_admin'];
+            $user->save();
+        }
+
+        return $user;
     }
 
     private function giveActiveSubscription(User $user): void
