@@ -455,7 +455,7 @@ class UserController extends Controller
             'audio/mp4', 'audio/x-m4a' => 'm4a',
             'audio/wav', 'audio/x-wav' => 'wav',
             'audio/aac' => 'aac',
-            default => throw new \\InvalidArgumentException('MIME não permitido.'),
+            default => throw new \InvalidArgumentException('MIME não permitido.'),
         };
     }
 
