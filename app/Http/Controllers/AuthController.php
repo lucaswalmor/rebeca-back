@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Auth\Events\Registered;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
@@ -214,6 +215,8 @@ class AuthController extends Controller
             'notify_new_chat_message_email' => true,
             'notify_live_email' => true,
         ]);
+
+        event(new Registered($user));
 
         return response()->json([
             'message' => 'Usuário criado com sucesso.',
