@@ -62,7 +62,7 @@ Route::middleware(['auth:sanctum', 'can:admin'])->patch('/admin/users/{user}/pri
 // Rotas de usuários
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/users', [UserController::class, 'index']);
-    Route::post('/users', [UserController::class, 'store'])->middleware('throttle:auth');
+    Route::post('/users', [UserController::class, 'store'])->middleware(['throttle:auth', 'can:admin']);
     Route::get('/users/{id}', [UserController::class, 'show']);
     Route::put('/users/{id}', [UserController::class, 'update']);
     Route::patch('/users/{id}', [UserController::class, 'update']);
@@ -85,14 +85,14 @@ Route::middleware(['auth:sanctum', 'verified'])
     ->controller(PostController::class)
     ->group(function () {
         Route::get('/posts/admin/all', 'indexAdmin')->middleware('can:admin'); // Rota para admins verem todos os posts (ativos e inativos)
-        Route::post('/posts', 'store');
-        Route::put('/posts/{id}', 'update');
-        Route::patch('/posts/{id}', 'update');
-        Route::delete('/posts/{id}', 'destroy');
-        Route::post('/posts/{id}/repost', 'repost');
-        Route::post('/posts/{id}/media', 'uploadMedia');
-        Route::post('/posts/{id}/toggle-fixed', 'toggleFixed');
-        Route::post('/posts/{id}/toggle-status', 'toggleStatus');
+        Route::post('/posts', 'store')->middleware('can:admin');
+        Route::put('/posts/{id}', 'update')->middleware('can:admin');
+        Route::patch('/posts/{id}', 'update')->middleware('can:admin');
+        Route::delete('/posts/{id}', 'destroy')->middleware('can:admin');
+        Route::post('/posts/{id}/repost', 'repost')->middleware('can:admin');
+        Route::post('/posts/{id}/media', 'uploadMedia')->middleware('can:admin');
+        Route::post('/posts/{id}/toggle-fixed', 'toggleFixed')->middleware('can:admin');
+        Route::post('/posts/{id}/toggle-status', 'toggleStatus')->middleware('can:admin');
     });
 
 // Compra de conteúdo avulso (agora via créditos)
@@ -143,7 +143,7 @@ Route::middleware(['auth:sanctum', 'verified'])
 // Retorno do checkout InfinitePay: precisa ser público.
 // O usuário volta de um domínio externo e frequentemente perde o Bearer token
 // (especialmente no mobile). A verificação usa order_nsu + payment_check da InfinitePay.
-Route::post('/assinaturas/processar-checkout-success', [AssinaturaController::class, 'processarCheckoutSuccess']);
+Route::post('/assinaturas/processar-checkout-success', [AssinaturaController::class, 'processarCheckoutSuccess'])->middleware('auth:sanctum');
 
 // Rotas de assinaturas (autenticadas)
 Route::middleware(['auth:sanctum', 'verified'])
@@ -240,7 +240,7 @@ Route::middleware(['auth:sanctum', 'verified'])
         Route::get('/conversations', 'index');
         Route::get('/conversations/export', 'export');
         Route::post('/conversations/open', 'openOrCreate');
-        Route::post('/conversations/start', 'startWithSubscriber');
+        Route::post('/conversations/start', 'startWithSubscriber')->middleware('can:admin');
         Route::post('/broadcast', 'broadcast');
         Route::get('/users', 'searchableUsers');
         Route::post('/conversations/clear-all', 'clearAll');
@@ -248,11 +248,11 @@ Route::middleware(['auth:sanctum', 'verified'])
         Route::get('/conversations/{id}/messages', 'messages');
         Route::get('/conversations/{id}/gallery', 'gallery');
         Route::post('/conversations/{id}/messages', 'store');
-        Route::post('/conversations/{id}/pix-key', 'sendPixKey');
+        Route::post('/conversations/{id}/pix-key', 'sendPixKey')->middleware('can:admin');
         Route::post('/conversations/{id}/read', 'markRead');
         Route::post('/conversations/{id}/clear', 'clear');
-        Route::post('/conversations/{id}/bloquear-chat', 'bloquearChat');
-        Route::post('/conversations/{id}/desbloquear-chat', 'desbloquearChat');
+        Route::post('/conversations/{id}/bloquear-chat', 'bloquearChat')->middleware('can:admin');
+        Route::post('/conversations/{id}/desbloquear-chat', 'desbloquearChat')->middleware('can:admin');
         Route::put('/messages/{messageId}', 'update');
         Route::delete('/messages/{messageId}', 'destroy');
         Route::post('/messages/{messageId}/like', 'toggleLike');
@@ -275,11 +275,11 @@ Route::middleware(['auth:sanctum', 'verified'])
     ->controller(PresentinhoController::class)
     ->group(function () {
         Route::post('/chat/conversations/{id}/presentinhos', 'store');
-        Route::post('/chat/conversations/{id}/presentinho-offers', 'offer');
+        Route::post('/chat/conversations/{id}/presentinho-offers', 'offer')->middleware('can:admin');
     });
 
 Route::middleware(['auth:sanctum', 'verified'])
     ->controller(ConteudoExclusivoController::class)
     ->group(function () {
-        Route::post('/chat/conversations/{id}/conteudo-exclusivo', 'store');
+        Route::post('/chat/conversations/{id}/conteudo-exclusivo', 'store')->middleware('can:admin');
     });
