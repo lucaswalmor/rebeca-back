@@ -94,9 +94,7 @@ class UserController extends Controller
             'total' => $totalPosts,
         ];
 
-        $userData = $user->toArray();
-        $userData['path_img_banner'] = $user->path_img_banner;
-        $userData['path_img_avatar'] = $user->path_img_avatar;
+        $userData = $user->only(['id', 'nome', 'sobrenome', 'apelido', 'path_img_banner', 'path_img_avatar', 'sobre', 'instagram', 'telegram', 'x_twitter', 'tiktok', 'facebook']);
         $userData['posts_count'] = $postsCount;
 
         return response()->json([
@@ -141,7 +139,7 @@ class UserController extends Controller
 
         return response()->json([
             'message' => 'Usuário atualizado com sucesso.',
-            'data' => $user->fresh(),
+            'data' => $user->fresh()->only(['id', 'nome', 'sobrenome', 'apelido', 'email', 'telefone', 'data_nascimento', 'path_img_avatar', 'path_img_banner', 'sobre', 'instagram', 'telegram', 'whatsapp', 'x_twitter', 'tiktok', 'facebook']),
         ]);
     }
 
