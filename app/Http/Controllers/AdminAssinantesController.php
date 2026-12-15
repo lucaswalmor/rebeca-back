@@ -6,6 +6,7 @@ use App\Models\Assinatura;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\DB;
 
 class AdminAssinantesController extends Controller
@@ -117,7 +118,9 @@ class AdminAssinantesController extends Controller
         }
 
         $user = User::query()->where('is_admin', false)->findOrFail($id);
-        $user->update(['is_blocked' => true]);
+        $user->is_blocked = true;
+        $user->save();
+        Log::warning('admin_user_blocked', ['actor_user_id' => $admin->id, 'target_user_id' => $user->id, 'old_value' => false, 'new_value' => true, 'ip' => $request->ip()]);
         $user->tokens()->delete();
 
         return response()->json([
@@ -134,7 +137,9 @@ class AdminAssinantesController extends Controller
         }
 
         $user = User::query()->where('is_admin', false)->findOrFail($id);
-        $user->update(['is_blocked' => false]);
+        $user->is_blocked = false;
+        $user->save();
+        Log::warning('admin_user_unblocked', ['actor_user_id' => $admin->id, 'target_user_id' => $user->id, 'old_value' => true, 'new_value' => false, 'ip' => $request->ip()]);
 
         return response()->json([
             'message' => 'Cliente desbloqueado.',
@@ -150,7 +155,9 @@ class AdminAssinantesController extends Controller
         }
 
         $user = User::query()->where('is_admin', false)->findOrFail($id);
-        $user->update(['chat_blocked' => true]);
+        $user->chat_blocked = true;
+        $user->save();
+        Log::warning('admin_user_chat_blocked', ['actor_user_id' => $admin->id, 'target_user_id' => $user->id, 'old_value' => false, 'new_value' => true, 'ip' => $request->ip()]);
 
         return response()->json([
             'message' => 'Chat bloqueado. O cliente não poderá enviar mensagens.',
@@ -166,7 +173,9 @@ class AdminAssinantesController extends Controller
         }
 
         $user = User::query()->where('is_admin', false)->findOrFail($id);
-        $user->update(['chat_blocked' => false]);
+        $user->chat_blocked = false;
+        $user->save();
+        Log::warning('admin_user_chat_unblocked', ['actor_user_id' => $admin->id, 'target_user_id' => $user->id, 'old_value' => true, 'new_value' => false, 'ip' => $request->ip()]);
 
         return response()->json([
             'message' => 'Chat desbloqueado.',
