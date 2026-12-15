@@ -134,6 +134,18 @@ class SecurityHardeningTest extends TestCase
             ->assertForbidden();
     }
 
+
+    public function test_blocked_admin_is_not_authorized_as_admin(): void
+    {
+        $blockedAdmin = $this->makeUser(['is_admin' => true, 'is_blocked' => true]);
+
+        $this->assertFalse($blockedAdmin->isAdmin());
+
+        $this->actingAs($blockedAdmin, 'sanctum')
+            ->getJson('/api/admin/assinantes')
+            ->assertForbidden();
+    }
+
     public function test_blocked_user_cannot_login_or_use_existing_token(): void
     {
         $user = $this->makeUser();
