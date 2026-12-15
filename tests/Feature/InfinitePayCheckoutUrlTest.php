@@ -14,7 +14,7 @@ class InfinitePayCheckoutUrlTest extends TestCase
 
     private function createUser(array $overrides = []): User
     {
-        return User::create(array_merge([
+        $user = User::create(array_merge([
             'nome' => 'Teste',
             'sobrenome' => 'User',
             'apelido' => 'teste'.uniqid(),
@@ -24,6 +24,9 @@ class InfinitePayCheckoutUrlTest extends TestCase
             'data_nascimento' => '1990-01-01',
             'is_admin' => false,
         ], $overrides));
+        $user->email_verified_at = now();
+        $user->save();
+        return $user;
     }
 
     public function test_gerar_link_usa_url_nova_do_checkout_integrado(): void
