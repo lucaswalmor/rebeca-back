@@ -195,6 +195,7 @@ class WhatsAppInstanceService
                 'webhook' => [
                     'enabled' => true,
                     'url' => $webhookUrl,
+                    'headers' => ['X-Evolution-Webhook-Secret' => (string) config('evolution.webhook_secret')],
                     'byEvents' => false,
                     'base64' => true,
                     'events' => ['QRCODE_UPDATED', 'CONNECTION_UPDATE'],
@@ -212,6 +213,7 @@ class WhatsAppInstanceService
                 'webhook' => [
                     'enabled' => true,
                     'url' => $webhookUrl,
+                    'headers' => ['X-Evolution-Webhook-Secret' => (string) config('evolution.webhook_secret')],
                     'byEvents' => false,
                     'base64' => true,
                     'events' => ['QRCODE_UPDATED', 'CONNECTION_UPDATE'],
