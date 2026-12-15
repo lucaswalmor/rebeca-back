@@ -36,6 +36,13 @@ Route::get('/', function () {
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:auth');
 Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:auth');
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
+Route::post('/email/verification-notification', function (Request $request) {
+    if ($request->user()->hasVerifiedEmail()) {
+        return response()->json(['message' => 'E-mail já verificado.']);
+    }
+    $request->user()->sendEmailVerificationNotification();
+    return response()->json(['message' => 'Link de verificação enviado.']);
+})->middleware(['auth:sanctum', 'throttle:6,1']);
 Route::post('/forgot-password', [PasswordResetController::class, 'forgot'])->middleware('throttle:auth');
 Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:auth');
 Route::post('/password/change-request', [PasswordResetController::class, 'requestChange'])
