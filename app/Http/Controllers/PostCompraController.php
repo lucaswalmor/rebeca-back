@@ -9,6 +9,7 @@ use App\Services\CreditService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class PostCompraController extends Controller
@@ -46,6 +47,78 @@ class PostCompraController extends Controller
                 'success' => false,
                 'message' => 'Este conteúdo ainda não possui preço definido.',
             ], 422);
+        }
+
+        $compraPendente = PostCompra::query()
+            ->where('user_id', $user->id)
+            ->where('post_id', $post->id)
+            ->where('status', 'pendente')
+            ->lockForUpdate()
+            ->first();
+
+        if ($compraPendente) {
+            if ($compraPendente->link_pagamento) {
+                return response()->json([
+                    'success' => true,
+                    'link' => $compraPendente->link_pagamento,
+                    'compra_id' => $compraPendente->id,
+                ]);
+            }
+
+            try {
+                $orderNsu = $compraPendente->order_nsu ?: 'post-'.$compraPendente->id.'-'.(string) str()->uuid();
+                $compraPendente->update(['order_nsu' => $orderNsu]);
+
+                $checkout = Http::timeout(15)->post(config('services.infinitepay.links_url'), [
+                    'handle' => config('services.infinitepay.handle'),
+                    'redirect_url' => rtrim((string) config('services.infinitepay.frontend_url'), '/').'/checkout/success',
+                    'webhook_url' => config('services.infinitepay.webhook_url'),
+                    'order_nsu' => $orderNsu,
+                    'items' => [[
+                        'quantity' => 1,
+                        'price' => (int) round($valor * 100),
+                        'description' => 'Compra de conteúdo #'.$post->id,
+                    ]],
+                ]);
+
+                $checkoutData = $checkout->successful() ? $checkout->json() : [];
+                $link = $checkoutData['link']
+                    ?? $checkoutData['url']
+                    ?? $checkoutData['checkout_link']
+                    ?? $checkoutData['checkout_url']
+                    ?? data_get($checkoutData, 'data.link')
+                    ?? data_get($checkoutData, 'data.checkout_url');
+
+                if (! is_string($link) || ! filter_var($link, FILTER_VALIDATE_URL)) {
+                    Log::warning('[POST_COMPRA] InfinitePay não retornou link para compra pendente.', [
+                        'compra_id' => $compraPendente->id,
+                        'provider_http_status' => $checkout->status(),
+                    ]);
+
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Não foi possível gerar o link de pagamento.',
+                    ], 502);
+                }
+
+                $compraPendente->update(['link_pagamento' => $link]);
+
+                return response()->json([
+                    'success' => true,
+                    'link' => $link,
+                    'compra_id' => $compraPendente->id,
+                ]);
+            } catch (\\Throwable $e) {
+                Log::error('[POST_COMPRA] Falha ao gerar link para compra pendente.', [
+                    'compra_id' => $compraPendente->id,
+                    'exception' => get_class($e),
+                ]);
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Não foi possível gerar o link de pagamento.',
+                ], 502);
+            }
         }
 
         $compraAprovada = PostCompra::where('user_id', $user->id)
