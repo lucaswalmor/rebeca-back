@@ -24,13 +24,30 @@ class AssinaturaController extends Controller
     {
         $request->validate([
             'plano' => 'required|string|in:1_mes,3_meses,6_meses',
-            'valor' => 'required|numeric|min:0',
         ]);
 
         Log::info('infinitepay_checkout_link_requested', [
             'plano' => $request->plano,
             'user_id' => Auth::id(),
         ]);
+
+        $priceOwner = User::query()
+            ->where('is_admin', true)
+            ->where('is_blocked', false)
+            ->orderBy('id')
+            ->first();
+
+        $priceField = match ($request->plano) {
+            '1_mes' => 'valor_assinatura_mensal',
+            '3_meses' => 'valor_assinatura_trimestral',
+            '6_meses' => 'valor_assinatura_semestral',
+        };
+        $valor = $priceOwner?->{$priceField};
+
+        if ($valor === null || ! is_numeric($valor) || (float) $valor <= 0) {
+            return response()->json(['message' => 'Preço do plano não configurado.'], 422);
+        }
+        $valor = round((float) $valor, 2);
 
         try {
             // Verificar se já existe uma assinatura pendente para este usuário e plano
@@ -82,7 +99,7 @@ class AssinaturaController extends Controller
                 'data_fim' => $dataFim,
                 'tipo_assinatura' => $tipoAssinatura,
                 'status' => 'pendente',
-                'valor' => $request->valor,
+                'valor' => $valor,
                 'plano' => $request->plano,
             ]);
 
@@ -108,7 +125,7 @@ class AssinaturaController extends Controller
                 'items' => [
                     [
                         'quantity' => 1,
-                        'price' => intval($request->valor * 100), // Converter para centavos
+                        'price' => (int) round($valor * 100), // Converter para centavos
                         'description' => $descricao,
                     ],
                 ],
@@ -328,6 +345,8 @@ class AssinaturaController extends Controller
 
                     if ($assinatura->status === 'aprovado') {
                         $response = response()->json(['message' => 'Assinatura já aprovada.'], 200);
+                    } elseif ((int) round((float) $assinatura->valor * 100) !== (int) $validated['amount']) {
+                        return response()->json(['message' => 'Valor do pagamento não corresponde à assinatura.'], 400);
                     } else {
                         $assinatura->update([
                             'status' => 'aprovado',
@@ -461,7 +480,7 @@ class AssinaturaController extends Controller
 
             // Agora consultar a API da InfinitePay para verificar o status do pagamento
             Log::info('Consultando status na InfinitePay:', [
-                'handle' => 'rehantunes06',
+                'handle' => config('services.infinitepay.handle'),
                 'order_nsu' => $request->order_nsu,
                 'transaction_nsu' => $request->transaction_nsu,
                 'slug' => $request->slug,
@@ -477,16 +496,25 @@ class AssinaturaController extends Controller
 
                 $infinitePayResponse = Http::post(config('services.infinitepay.payment_check_url'), $infinitePayPayload);
 
-                Log::info('Resposta da InfinitePay:', [
-                    'status' => $infinitePayResponse->status(),
+                Log::info('infinitepay_payment_check_response', [
                     'provider_http_status' => $infinitePayResponse->status(),
-                    'json' => $infinitePayResponse->json(),
+                    'order_nsu' => $request->order_nsu,
                 ]);
 
                 if ($infinitePayResponse->successful()) {
                     $infinitePayData = $infinitePayResponse->json();
 
-                    // Atualizar assinatura com dados da InfinitePay
+                    if (
+                        ($infinitePayData['paid'] ?? false) !== true
+                        || (int) ($infinitePayData['amount'] ?? -1) !== (int) round((float) $assinatura->valor * 100)
+                    ) {
+                        return response()->json([
+                            'success' => false,
+                            'message' => 'Pagamento não corresponde ao valor esperado.',
+                        ], 400);
+                    }
+
+                    // Atualizar assinatura somente após confirmação server-to-server.
                     $updateData = [];
 
                     if (isset($infinitePayData['paid'])) {
@@ -537,37 +565,28 @@ class AssinaturaController extends Controller
                             'capture_method' => $assinatura->capture_method,
                             'receipt_url' => $assinatura->receipt_url,
                         ],
-                        'infinitepay_response' => $infinitePayData,
                     ], User::find($assinatura->user_id), $assinatura->status === 'aprovado'));
 
                 } else {
-                    Log::error('Erro na resposta da InfinitePay:', [
-                        'status' => $infinitePayResponse->status(),
+                    Log::warning('infinitepay_payment_check_failed', [
                         'provider_http_status' => $infinitePayResponse->status(),
-                        'json' => $infinitePayResponse->json(),
+                        'order_nsu' => $request->order_nsu,
                     ]);
 
                     return response()->json([
                         'success' => false,
                         'message' => 'Erro ao consultar status na InfinitePay',
-                        'infinitepay_error' => [
-                            'status' => $infinitePayResponse->status(),
-                            'provider_http_status' => $infinitePayResponse->status(),
-                            'json' => $infinitePayResponse->json(),
-                        ],
                     ], 400);
                 }
 
             } catch (\Exception $infinitePayException) {
                 Log::error('Exceção ao consultar InfinitePay:', [
                     'erro' => $infinitePayException->getMessage(),
-                    'trace' => $infinitePayException->getTraceAsString(),
                 ]);
 
                 return response()->json([
                     'success' => false,
                     'message' => 'Erro ao consultar status na InfinitePay',
-                    'infinitepay_exception' => $infinitePayException->getMessage(),
                 ], 500);
             }
 
