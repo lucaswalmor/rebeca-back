@@ -2,6 +2,12 @@
 
 return [
 
+    'admin_seed' => [
+        'enabled' => env('RUN_ADMIN_USER_SEEDER', false),
+        'email' => env('ADMIN_SEED_EMAIL'),
+        'password' => env('ADMIN_SEED_PASSWORD'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Third Party Services
