@@ -252,153 +252,139 @@ class AssinaturaController extends Controller
         }
     }
 
-    public function testarApiInfinitePay(Request $request)
-    {
-        try {
-            $payload = [
-                'handle' => config('services.infinitepay.handle'),
-                'redirect_url' => rtrim(config('services.infinitepay.frontend_url'), '/').'/checkout/success',
-                'webhook_url' => config('services.infinitepay.webhook_url'),
-                'order_nsu' => 'test-'.time(),
-                'items' => [
-                    [
-                        'quantity' => 1,
-                        'price' => 1000,
-                        'description' => 'Teste de API',
-                    ],
-                ],
-            ];
 
-            $response = Http::post(config('services.infinitepay.links_url'), $payload);
-
-            return response()->json([
-                'success' => $response->successful(),
-                'status' => $response->status(),
-                'headers' => $response->headers(),
-                'body' => $response->body(),
-                'json' => $response->json(),
-            ]);
-
-        } catch (\Exception $e) {
-            return response()->json([
-                'success' => false,
-                'error' => $e->getMessage(),
-            ], 500);
-        }
-    }
 
     public function webhookHandler(Request $request)
     {
         try {
-            // Log dos dados recebidos do webhook para debug
-            Log::info('Webhook InfinitePay recebido:', [
-                'dados' => $request->all(),
-                'headers' => $request->headers->all(),
+            $validated = $request->validate([
+                'invoice_slug' => ['required', 'string', 'max:255'],
+                'amount' => ['required', 'integer', 'min:1'],
+                'paid_amount' => ['required', 'integer', 'min:1'],
+                'installments' => ['required', 'integer', 'min:1'],
+                'capture_method' => ['required', 'string', 'in:credit_card,pix,boleto'],
+                'transaction_nsu' => ['required', 'string', 'max:255'],
+                'order_nsu' => ['required', 'string', 'max:255'],
+            ]);
+
+            $verification = Http::timeout(10)->acceptJson()->post(
+                config('services.infinitepay.payment_check_url'),
+                [
+                    'handle' => config('services.infinitepay.handle'),
+                    'order_nsu' => $validated['order_nsu'],
+                    'transaction_nsu' => $validated['transaction_nsu'],
+                    'slug' => $validated['invoice_slug'],
+                ]
+            );
+
+            $confirmed = $verification->successful() ? $verification->json() : null;
+            if (
+                ! is_array($confirmed)
+                || ($confirmed['success'] ?? false) !== true
+                || ($confirmed['paid'] ?? false) !== true
+                || (int) ($confirmed['amount'] ?? -1) !== (int) $validated['amount']
+                || (int) ($confirmed['paid_amount'] ?? -1) !== (int) $validated['paid_amount']
+                || (int) ($confirmed['installments'] ?? -1) !== (int) $validated['installments']
+                || (string) ($confirmed['capture_method'] ?? '') !== $validated['capture_method']
+            ) {
+                Log::warning('infinitepay_webhook_payment_check_rejected', [
+                    'order_nsu' => $validated['order_nsu'],
+                    'transaction_nsu' => $validated['transaction_nsu'],
+                    'provider_http_status' => $verification->status(),
+                ]);
+
+                return response()->json(['message' => 'Pagamento não confirmado pela InfinitePay.'], 400);
+            }
+
+            return DB::transaction(function () use ($request, $validated) {
+                DB::table('infinitepay_webhook_events')->insertOrIgnore([
+                    'transaction_nsu' => $validated['transaction_nsu'],
+                    'order_nsu' => $validated['order_nsu'],
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+                $event = DB::table('infinitepay_webhook_events')
+                    ->where('transaction_nsu', $validated['transaction_nsu'])
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($event?->processed_at !== null) {
+                    return response()->json(['message' => 'Webhook já processado anteriormente.'], 200);
+                }
+
+                $orderNsu = $validated['order_nsu'];
+                if (str_starts_with($orderNsu, 'post-')) {
+                    $response = $this->processarWebhookPostCompra($request);
+                } elseif (str_starts_with($orderNsu, 'credito-')) {
+                    $response = $this->processarWebhookCredito($request);
+                } elseif (str_starts_with($orderNsu, 'chatmedia-') || str_starts_with($orderNsu, 'chataudio-')) {
+                    $response = $this->processarWebhookChatMedia($request);
+                } elseif (str_starts_with($orderNsu, 'videocal-')) {
+                    $response = $this->processarWebhookChamadaVideo($request);
+                } elseif (str_starts_with($orderNsu, 'presentinho-')) {
+                    $response = $this->processarWebhookPresentinho($request);
+                } elseif (str_starts_with($orderNsu, 'exclusivo-')) {
+                    $response = $this->processarWebhookConteudoExclusivo($request);
+                } else {
+                    $assinatura = Assinatura::where('order_nsu', $orderNsu)->lockForUpdate()->first();
+
+                    if (! $assinatura) {
+                        return response()->json(['message' => 'Assinatura não encontrada.'], 404);
+                    }
+
+                    if ($assinatura->status === 'aprovado') {
+                        $response = response()->json(['message' => 'Assinatura já aprovada.'], 200);
+                    } else {
+                        $assinatura->update([
+                            'status' => 'aprovado',
+                            'transaction_nsu' => $validated['transaction_nsu'],
+                            'invoice_slug' => $validated['invoice_slug'],
+                            'receipt_url' => $request->input('receipt_url'),
+                            'paid_amount' => $validated['paid_amount'] / 100,
+                            'installments' => $validated['installments'],
+                            'capture_method' => $validated['capture_method'],
+                            'payment_date' => now(),
+                        ]);
+
+                        Log::info('infinitepay_subscription_payment_confirmed', [
+                            'assinatura_id' => $assinatura->id,
+                            'order_nsu' => $orderNsu,
+                            'transaction_nsu' => $validated['transaction_nsu'],
+                        ]);
+
+                        if ($subscriber = User::find($assinatura->user_id)) {
+                            app(WelcomeMessageService::class)->sendOnFirstSubscription($subscriber);
+                        }
+
+                        $response = response()->json(['message' => 'Webhook processado com sucesso.'], 200);
+                    }
+                }
+
+                if ($response->getStatusCode() >= 400) {
+                    throw new \\RuntimeException('Falha ao processar evento de pagamento.');
+                }
+
+                DB::table('infinitepay_webhook_events')
+                    ->where('transaction_nsu', $validated['transaction_nsu'])
+                    ->update(['processed_at' => now(), 'updated_at' => now()]);
+
+                return $response;
+            });
+        } catch (\\Illuminate\\Validation\\ValidationException $e) {
+            Log::warning('infinitepay_webhook_validation_failed', [
+                'fields' => array_keys($e->errors()),
                 'ip' => $request->ip(),
             ]);
 
-            // Validar dados obrigatórios do webhook
-            $request->validate([
-                'invoice_slug' => 'required|string',
-                'amount' => 'required|integer',
-                'paid_amount' => 'required|integer',
-                'installments' => 'required|integer',
-                'capture_method' => 'required|string|in:credit_card,pix,boleto',
-                'transaction_nsu' => 'required|string',
-                'order_nsu' => 'required|string',
+            return response()->json(['message' => 'Dados inválidos.'], 400);
+        } catch (\\Throwable $e) {
+            Log::error('infinitepay_webhook_processing_failed', [
+                'message' => $e->getMessage(),
+                'ip' => $request->ip(),
             ]);
 
-            // Compra de post avulso (order_nsu começa com post-)
-            if (str_starts_with($request->order_nsu, 'post-')) {
-                return $this->processarWebhookPostCompra($request);
-            }
-
-            // Recarga de créditos (wallet)
-            if (str_starts_with($request->order_nsu, 'credito-')) {
-                return $this->processarWebhookCredito($request);
-            }
-
-            // Pacote de mídia/áudio do chat
-            if (
-                str_starts_with($request->order_nsu, 'chatmedia-')
-                || str_starts_with($request->order_nsu, 'chataudio-')
-            ) {
-                return $this->processarWebhookChatMedia($request);
-            }
-
-            // Chamada de vídeo
-            if (str_starts_with($request->order_nsu, 'videocal-')) {
-                return $this->processarWebhookChamadaVideo($request);
-            }
-
-            // Presentinho (doação no chat)
-            if (str_starts_with($request->order_nsu, 'presentinho-')) {
-                return $this->processarWebhookPresentinho($request);
-            }
-
-            // Conteúdo exclusivo (imagem/vídeo sob encomenda)
-            if (str_starts_with($request->order_nsu, 'exclusivo-')) {
-                return $this->processarWebhookConteudoExclusivo($request);
-            }
-
-            // Buscar assinatura pelo order_nsu
-            $assinatura = Assinatura::where('order_nsu', $request->order_nsu)->first();
-
-            if (! $assinatura) {
-                Log::warning('Assinatura não encontrada para order_nsu:', ['order_nsu' => $request->order_nsu]);
-
-                return response()->json(['message' => 'Assinatura não encontrada'], 404);
-            }
-
-            // Verificar se o status já foi atualizado para evitar processamento duplicado
-            if ($assinatura->status === 'aprovado') {
-                Log::info('Webhook já processado anteriormente:', ['order_nsu' => $request->order_nsu]);
-
-                return response()->json(['message' => 'Webhook já processado'], 200);
-            }
-
-            // Atualizar assinatura com dados do pagamento
-            $assinatura->update([
-                'status' => 'aprovado',
-                'transaction_nsu' => $request->transaction_nsu,
-                'invoice_slug' => $request->invoice_slug,
-                'receipt_url' => $request->receipt_url ?? null,
-                'paid_amount' => $request->paid_amount / 100, // Converter de centavos para reais
-                'installments' => $request->installments,
-                'capture_method' => $request->capture_method,
-                'payment_date' => now(),
-            ]);
-
-            // Log de sucesso
-            Log::info('Assinatura atualizada via webhook:', [
-                'assinatura_id' => $assinatura->id,
-                'order_nsu' => $request->order_nsu,
-                'status' => 'aprovado',
-                'valor_pago' => $request->paid_amount / 100,
-            ]);
-
-            if ($subscriber = User::find($assinatura->user_id)) {
-                app(WelcomeMessageService::class)->sendOnFirstSubscription($subscriber);
-            }
-
-            return response()->json(['message' => 'Webhook processado com sucesso'], 200);
-
-        } catch (\Illuminate\Validation\ValidationException $e) {
-            Log::error('Erro de validação no webhook:', [
-                'erros' => $e->errors(),
-                'dados' => $request->all(),
-            ]);
-
-            return response()->json(['message' => 'Dados inválidos', 'errors' => $e->errors()], 400);
-
-        } catch (\Exception $e) {
-            Log::error('Erro ao processar webhook:', [
-                'erro' => $e->getMessage(),
-                'dados' => $request->all(),
-                'trace' => $e->getTraceAsString(),
-            ]);
-
-            return response()->json(['message' => 'Erro interno do servidor'], 500);
+            return response()->json(['message' => 'Não foi possível processar o webhook.'], 500);
         }
     }
 
@@ -662,16 +648,7 @@ class AssinaturaController extends Controller
         }
     }
 
-    public function debugDados(Request $request)
-    {
-        return response()->json([
-            'dados_recebidos' => $request->all(),
-            'headers' => $request->headers->all(),
-            'user' => Auth::user(),
-            'user_id' => Auth::id(),
-            'token' => $request->bearerToken(),
-        ]);
-    }
+
 
     private function processarWebhookPostCompra(Request $request)
     {
