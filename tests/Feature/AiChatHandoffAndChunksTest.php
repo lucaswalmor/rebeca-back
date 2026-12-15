@@ -40,6 +40,8 @@ class AiChatHandoffAndChunksTest extends TestCase
             $user->is_admin = (bool) $overrides['is_admin'];
             $user->save();
         }
+        $user->email_verified_at = now();
+        $user->save();
         return $user;
     }
 
