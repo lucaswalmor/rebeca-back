@@ -29,6 +29,8 @@ class AdminAssinantesTest extends TestCase
             $user->save();
         }
 
+        $user->email_verified_at = now();
+        $user->save();
         return $user;
     }
 
