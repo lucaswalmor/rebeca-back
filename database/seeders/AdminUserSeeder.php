@@ -34,6 +34,10 @@ class AdminUserSeeder extends Seeder
         $user->is_blocked = false;
         $user->save();
 
+        if (! $user->hasVerifiedEmail()) {
+            $user->sendEmailVerificationNotification();
+        }
+
         $this->command?->info("Administrador {$email} provisionado.");
     }
 }
