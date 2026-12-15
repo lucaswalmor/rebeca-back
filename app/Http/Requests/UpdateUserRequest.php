@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use App\Models\User;
 
 class UpdateUserRequest extends FormRequest
 {
@@ -12,7 +13,12 @@ class UpdateUserRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return true;
+        $auth = $this->user();
+        $target = User::find($this->route('id'));
+
+        return $auth !== null && $target !== null
+            && (! $auth->is_blocked)
+            && ($auth->isAdmin() || (int) $auth->id === (int) $target->id);
     }
 
     /**
@@ -32,7 +38,6 @@ class UpdateUserRequest extends FormRequest
             'password' => 'sometimes|string|min:6',
             'telefone' => 'sometimes|string|max:20',
             'data_nascimento' => 'sometimes|date',
-            'is_admin' => 'sometimes|boolean',
             'notify_new_posts_email' => 'sometimes|boolean',
             'notify_new_chat_message_email' => 'sometimes|boolean',
             'notify_live_email' => 'sometimes|boolean',
@@ -44,25 +49,6 @@ class UpdateUserRequest extends FormRequest
             'facebook' => 'nullable|string|max:255',
             'privacy' => 'nullable|string',
             'sobre' => 'nullable|string',
-            'path_img_banner' => 'nullable|string|max:500',
-            'path_img_avatar' => 'nullable|string|max:500',
-            'chat_wallpaper_desktop' => 'nullable|string|max:500',
-            'chat_wallpaper_mobile' => 'nullable|string|max:500',
-            'welcome_titulo' => 'nullable|string|max:200',
-            'welcome_body' => 'nullable|string|max:5000',
-            'welcome_image_url' => 'nullable|string|max:500',
-            'welcome_video_url' => 'nullable|string|max:500',
-            'welcome_audio_url' => 'nullable|string|max:500',
-            'welcome_audio_duration' => 'nullable|integer|min:1|max:60',
-            'valor_assinatura_mensal' => 'nullable|numeric|min:0',
-            'valor_assinatura_trimestral' => 'nullable|numeric|min:0',
-            'valor_assinatura_semestral' => 'nullable|numeric|min:0',
-            'valor_desconto_trimestral' => 'nullable|numeric|min:0|max:100',
-            'valor_desconto_semestral' => 'nullable|numeric|min:0|max:100',
-            'valor_pacote_midia_chat' => 'nullable|numeric|min:0',
-            'valor_pacote_audio_chat' => 'nullable|numeric|min:0',
-            'valor_imagem_exclusiva_chat' => 'nullable|numeric|min:0',
-            'valor_video_exclusivo_chat' => 'nullable|numeric|min:0',
         ];
     }
 
