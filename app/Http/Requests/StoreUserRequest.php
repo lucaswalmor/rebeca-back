@@ -29,7 +29,6 @@ class StoreUserRequest extends FormRequest
             'password' => 'required|string|min:6',
             'telefone' => 'required|string|max:20',
             'data_nascimento' => 'required|date',
-            'is_admin' => 'boolean',
         ];
     }
 
