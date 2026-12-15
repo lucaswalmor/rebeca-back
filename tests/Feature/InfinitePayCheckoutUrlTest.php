@@ -32,6 +32,10 @@ class InfinitePayCheckoutUrlTest extends TestCase
     public function test_gerar_link_usa_url_nova_do_checkout_integrado(): void
     {
         $user = $this->createUser();
+        $admin = $this->createUser(['email' => 'pricing-admin@example.com', 'apelido' => 'pricing-admin']);
+        $admin->is_admin = true;
+        $admin->valor_assinatura_mensal = 19.90;
+        $admin->save();
         Sanctum::actingAs($user);
 
         Http::fake([
@@ -43,7 +47,6 @@ class InfinitePayCheckoutUrlTest extends TestCase
 
         $response = $this->postJson('/api/assinaturas/gerar-link-pagamento', [
             'plano' => '1_mes',
-            'valor' => 19.90,
         ]);
 
         $response->assertOk()
