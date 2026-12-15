@@ -18,7 +18,7 @@ class PasswordResetTest extends TestCase
 
     private function createUser(array $overrides = []): User
     {
-        return User::create(array_merge([
+        $user = User::create(array_merge([
             'nome' => 'Teste',
             'sobrenome' => 'User',
             'apelido' => 'teste'.uniqid(),
@@ -28,6 +28,13 @@ class PasswordResetTest extends TestCase
             'data_nascimento' => '1990-01-01',
             'is_admin' => false,
         ], $overrides));
+        foreach (['is_admin', 'is_blocked', 'chat_blocked'] as $field) {
+            if (array_key_exists($field, $overrides)) {
+                $user->{$field} = (bool) $overrides[$field];
+            }
+        }
+        $user->save();
+        return $user;
     }
 
     public function test_forgot_password_envia_email_quando_usuario_existe(): void
