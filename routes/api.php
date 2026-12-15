@@ -33,11 +33,11 @@ Route::get('/', function () {
 });
 
 // Rotas de autenticação
-Route::post('/login', [AuthController::class, 'login']);
-Route::post('/register', [AuthController::class, 'register']);
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:auth');
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:auth');
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
-Route::post('/forgot-password', [PasswordResetController::class, 'forgot'])->middleware('throttle:5,1');
-Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:10,1');
+Route::post('/forgot-password', [PasswordResetController::class, 'forgot'])->middleware('throttle:auth');
+Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:auth');
 Route::post('/password/change-request', [PasswordResetController::class, 'requestChange'])
     ->middleware(['auth:sanctum', 'throttle:5,1']);
 
@@ -47,6 +47,9 @@ Route::get('/user', function (Request $request) {
 
 // Rota pública para buscar usuário por apelido
 Route::get('/users/apelido/{apelido}', [UserController::class, 'findByApelido']);
+
+// Rotas de administração de usuários
+Route::middleware(['auth:sanctum', 'can:admin'])->patch('/admin/users/{user}/role', [\\App\\Http\\Controllers\\AdminUserController::class, 'updateRole']);
 
 // Rotas de usuários
 Route::middleware('auth:sanctum')->group(function () {
@@ -70,10 +73,10 @@ Route::get('/posts/{id}', [PostController::class, 'show']);
 Route::get('/posts/{id}/like-status', [PostController::class, 'getLikeStatus']);
 
 // Rotas de posts (autenticadas)
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'verified'])
     ->controller(PostController::class)
     ->group(function () {
-        Route::get('/posts/admin/all', 'indexAdmin'); // Rota para admins verem todos os posts (ativos e inativos)
+        Route::get('/posts/admin/all', 'indexAdmin')->middleware('can:admin'); // Rota para admins verem todos os posts (ativos e inativos)
         Route::post('/posts', 'store');
         Route::put('/posts/{id}', 'update');
         Route::patch('/posts/{id}', 'update');
@@ -85,7 +88,7 @@ Route::middleware('auth:sanctum')
     });
 
 // Compra de conteúdo avulso (agora via créditos)
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'verified'])
     ->controller(PostCompraController::class)
     ->group(function () {
         Route::post('/posts/{id}/comprar', 'comprar');
@@ -97,7 +100,7 @@ Route::middleware('auth:sanctum')->group(function () {
 });
 
 // Carteira de créditos
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'verified'])
     ->controller(CreditController::class)
     ->group(function () {
         Route::get('/creditos', 'saldo');
@@ -113,7 +116,7 @@ Route::middleware('auth:sanctum')
     });
 
 // Rotas de comentários
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'verified'])
     ->controller(CommentController::class)
     ->group(function () {
         Route::get('/posts/{postId}/comments', 'index');
@@ -122,7 +125,7 @@ Route::middleware('auth:sanctum')
     });
 
 // Rotas de respostas de comentários
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'verified'])
     ->controller(CommentReplyController::class)
     ->group(function () {
         Route::post('/comments/{commentId}/replies', 'store');
@@ -146,11 +149,8 @@ Route::middleware('auth:sanctum')
 // Webhook da InfinitePay (rota pública, sem autenticação)
 Route::post('/webhooks/infinitepay', [AssinaturaController::class, 'webhookHandler']);
 
-// Rota de teste (remover em produção)
-Route::post('/assinaturas/testar-api', [AssinaturaController::class, 'testarApiInfinitePay']);
-Route::post('/assinaturas/debug', [AssinaturaController::class, 'debugDados']);
 
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'can:admin'])
     ->prefix('admin')
     ->controller(AdminAssinantesController::class)
     ->group(function () {
@@ -222,7 +222,7 @@ Route::post('/broadcasting/auth', function (Request $request) {
 })->middleware('auth:sanctum');
 
 // Chat em tempo real
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'verified'])
     ->controller(ChatController::class)
     ->prefix('chat')
     ->group(function () {
@@ -251,26 +251,26 @@ Route::middleware('auth:sanctum')
         Route::post('/messages/{messageId}/unlock', 'unlockMessage');
     });
 
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'verified'])
     ->controller(ChatMediaPurchaseController::class)
     ->group(function () {
         Route::post('/chat/media-package/gerar-link', 'gerarLink');
     });
 
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'verified'])
     ->controller(ChamadaVideoController::class)
     ->group(function () {
         Route::post('/chat/conversations/{id}/video-calls', 'store');
     });
 
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'verified'])
     ->controller(PresentinhoController::class)
     ->group(function () {
         Route::post('/chat/conversations/{id}/presentinhos', 'store');
         Route::post('/chat/conversations/{id}/presentinho-offers', 'offer');
     });
 
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'verified'])
     ->controller(ConteudoExclusivoController::class)
     ->group(function () {
         Route::post('/chat/conversations/{id}/conteudo-exclusivo', 'store');
