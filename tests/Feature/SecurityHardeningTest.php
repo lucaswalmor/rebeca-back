@@ -124,6 +124,10 @@ class SecurityHardeningTest extends TestCase
             ->patchJson('/api/admin/users/'.$user->id.'/role', ['is_admin' => true])
             ->assertForbidden();
 
+        $this->actingAs($user, 'sanctum')
+            ->patchJson('/api/admin/users/'.$user->id.'/pricing', ['valor_assinatura_mensal' => 1])
+            ->assertForbidden();
+
         $this->actingAs($user, 'sanctum')->getJson('/api/admin/assinantes')->assertForbidden();
         $this->actingAs($user, 'sanctum')->getJson('/api/admin/ai-chat')->assertForbidden();
         $this->actingAs($user, 'sanctum')->getJson('/api/admin/whatsapp')->assertForbidden();
