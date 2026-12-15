@@ -41,6 +41,9 @@ class UserController extends Controller
         }
 
         $user = User::create($validated);
+        $user->is_admin = false;
+        $user->is_blocked = false;
+        $user->save();
         event(new Registered($user));
 
         return response()->json([
