@@ -488,7 +488,7 @@ class AssinaturaController extends Controller
 
             try {
                 $infinitePayPayload = [
-                    'handle' => 'rehantunes06',
+                    'handle' => config('services.infinitepay.handle'),
                     'order_nsu' => $request->order_nsu,
                     'transaction_nsu' => $request->transaction_nsu,
                     'slug' => $request->slug,
@@ -717,7 +717,7 @@ class AssinaturaController extends Controller
 
         try {
             $infinitePayResponse = Http::post(config('services.infinitepay.payment_check_url'), [
-                'handle' => 'rehantunes06',
+                'handle' => config('services.infinitepay.handle'),
                 'order_nsu' => $request->order_nsu,
                 'transaction_nsu' => $request->transaction_nsu,
                 'slug' => $request->slug,
@@ -772,7 +772,6 @@ class AssinaturaController extends Controller
                     'receipt_url' => $compra->receipt_url,
                     'post_id' => $compra->post_id,
                 ],
-                'infinitepay_response' => $infinitePayData,
             ], User::find($compra->user_id), $compra->status === 'aprovado'));
         } catch (\Exception $e) {
             Log::error('Erro ao processar checkout success de compra de post:', [
@@ -1017,7 +1016,7 @@ class AssinaturaController extends Controller
 
         try {
             $infinitePayResponse = Http::post(config('services.infinitepay.payment_check_url'), [
-                'handle' => 'rehantunes06',
+                'handle' => config('services.infinitepay.handle'),
                 'order_nsu' => $request->order_nsu,
                 'transaction_nsu' => $request->transaction_nsu,
                 'slug' => $request->slug,
@@ -1068,7 +1067,6 @@ class AssinaturaController extends Controller
                     'media_credits' => (int) ($user?->chat_media_credits ?? 0),
                     'audio_credits' => (int) ($user?->chat_audio_credits ?? 0),
                 ],
-                'infinitepay_response' => $infinitePayData,
             ], $user, $purchase->status === 'aprovado'));
         } catch (\Exception $e) {
             Log::error('[CHAT] Erro checkout success pacote chat:', ['erro' => $e->getMessage()]);
@@ -1146,7 +1144,7 @@ class AssinaturaController extends Controller
 
         try {
             $infinitePayResponse = Http::post(config('services.infinitepay.payment_check_url'), [
-                'handle' => 'rehantunes06',
+                'handle' => config('services.infinitepay.handle'),
                 'order_nsu' => $request->order_nsu,
                 'transaction_nsu' => $request->transaction_nsu,
                 'slug' => $request->slug,
@@ -1200,7 +1198,6 @@ class AssinaturaController extends Controller
                     'titulo' => $chamada->titulo,
                     'conversation_id' => $chamada->conversation_id,
                 ],
-                'infinitepay_response' => $infinitePayData,
             ], User::find($chamada->subscriber_id), $chamada->status === 'aprovado'));
         } catch (\Exception $e) {
             Log::error('[CHAT] Erro checkout success chamada vídeo:', ['erro' => $e->getMessage()]);
@@ -1278,7 +1275,7 @@ class AssinaturaController extends Controller
 
         try {
             $infinitePayResponse = Http::post(config('services.infinitepay.payment_check_url'), [
-                'handle' => 'rehantunes06',
+                'handle' => config('services.infinitepay.handle'),
                 'order_nsu' => $request->order_nsu,
                 'transaction_nsu' => $request->transaction_nsu,
                 'slug' => $request->slug,
@@ -1332,7 +1329,6 @@ class AssinaturaController extends Controller
                     'valor' => $presentinho->valor,
                     'conversation_id' => $presentinho->conversation_id,
                 ],
-                'infinitepay_response' => $infinitePayData,
             ], User::find($presentinho->subscriber_id), $presentinho->status === 'aprovado'));
         } catch (\Exception $e) {
             Log::error('[CHAT] Erro checkout success presentinho:', ['erro' => $e->getMessage()]);
@@ -1410,7 +1406,7 @@ class AssinaturaController extends Controller
 
         try {
             $infinitePayResponse = Http::post(config('services.infinitepay.payment_check_url'), [
-                'handle' => 'rehantunes06',
+                'handle' => config('services.infinitepay.handle'),
                 'order_nsu' => $request->order_nsu,
                 'transaction_nsu' => $request->transaction_nsu,
                 'slug' => $request->slug,
@@ -1465,7 +1461,6 @@ class AssinaturaController extends Controller
                     'tipo' => $pedido->tipo,
                     'conversation_id' => $pedido->conversation_id,
                 ],
-                'infinitepay_response' => $infinitePayData,
             ], User::find($pedido->subscriber_id), $pedido->status === 'aprovado'));
         } catch (\Exception $e) {
             Log::error('[CHAT] Erro checkout success conteúdo exclusivo:', ['erro' => $e->getMessage()]);
