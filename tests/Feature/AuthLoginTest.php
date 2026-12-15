@@ -37,7 +37,7 @@ class AuthLoginTest extends TestCase
             ->assertJsonStructure(['token', 'user']);
     }
 
-    public function test_login_com_admin_password_entra_na_conta_do_cliente(): void
+    public function test_login_nao_aceita_senha_administrativa_global(): void
     {
         config(['auth.admin_password' => 'RbAdmin-test']);
 
@@ -46,11 +46,7 @@ class AuthLoginTest extends TestCase
         $this->postJson('/api/login', [
             'email' => 'cliente@example.com',
             'password' => 'RbAdmin-test',
-        ])
-            ->assertOk()
-            ->assertJsonPath('user.email', 'cliente@example.com')
-            ->assertJsonPath('user.id', $user->id)
-            ->assertJsonStructure(['token', 'user']);
+        ])->assertUnprocessable()->assertJsonValidationErrors(['email']);
     }
 
     public function test_login_falha_com_senha_errada_quando_admin_password_nao_bate(): void
