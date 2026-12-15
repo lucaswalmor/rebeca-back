@@ -15,7 +15,7 @@ class FakeEngagementTest extends TestCase
 
     private function createAdmin(): User
     {
-        return User::create([
+        $user = User::create([
             'nome' => 'Admin',
             'sobrenome' => 'Test',
             'apelido' => 'admin_fake_test',
@@ -25,6 +25,10 @@ class FakeEngagementTest extends TestCase
             'data_nascimento' => '1990-01-01',
             'is_admin' => true,
         ]);
+        $user->is_admin = true;
+        $user->email_verified_at = now();
+        $user->save();
+        return $user;
     }
 
     public function test_cria_usuarios_fakes_assinantes(): void
