@@ -402,218 +402,181 @@ class AssinaturaController extends Controller
 
     public function processarCheckoutSuccess(Request $request)
     {
-        $request->validate([
-            'capture_method' => 'required|string|in:credit_card,pix,boleto',
-            'transaction_id' => 'required|string',
-            'transaction_nsu' => 'required|string',
-            'slug' => 'required|string',
-            'order_nsu' => 'required|string',
-            'receipt_url' => 'nullable|string',
+        $validated = $request->validate([
+            'order_nsu' => ['required', 'string', 'max:255'],
+            'transaction_nsu' => ['required', 'string', 'max:255'],
+            'slug' => ['required', 'string', 'max:255'],
         ]);
 
+        $orderNsu = $validated['order_nsu'];
+        $transactionNsu = $validated['transaction_nsu'];
+        $slug = $validated['slug'];
+        $authenticatedUser = $request->user();
+
+        // O order_nsu serve somente para localizar uma compra já criada.
+        // A propriedade do registro é conferida antes de consultar/aprovar o pagamento.
+        if (str_starts_with($orderNsu, 'post-')) {
+            $purchase = PostCompra::where('order_nsu', $orderNsu)->first();
+            $ownerId = $purchase?->user_id;
+        } elseif (str_starts_with($orderNsu, 'credito-')) {
+            $purchase = CreditPurchase::where('order_nsu', $orderNsu)->first();
+            $ownerId = $purchase?->user_id;
+        } elseif (str_starts_with($orderNsu, 'chatmedia-') || str_starts_with($orderNsu, 'chataudio-')) {
+            $purchase = ChatMediaPurchase::where('order_nsu', $orderNsu)->first();
+            $ownerId = $purchase?->user_id;
+        } elseif (str_starts_with($orderNsu, 'videocal-')) {
+            $purchase = ChamadaVideo::where('order_nsu', $orderNsu)->first();
+            $ownerId = $purchase?->subscriber_id;
+        } elseif (str_starts_with($orderNsu, 'presentinho-')) {
+            $purchase = Presentinho::where('order_nsu', $orderNsu)->first();
+            $ownerId = $purchase?->subscriber_id;
+        } elseif (str_starts_with($orderNsu, 'exclusivo-')) {
+            $purchase = ConteudoExclusivo::where('order_nsu', $orderNsu)->first();
+            $ownerId = $purchase?->subscriber_id;
+        } else {
+            $purchase = Assinatura::where('order_nsu', $orderNsu)->first();
+            $ownerId = $purchase?->user_id;
+        }
+
+        if (! $purchase || (int) $ownerId !== (int) $authenticatedUser->id) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Compra não encontrada.',
+            ], 404);
+        }
+
         try {
-            // Log dos dados recebidos
-            Log::info('infinitepay_checkout_return_received', [
-                'order_nsu' => $request->input('order_nsu'),
-                'transaction_nsu' => $request->input('transaction_nsu'),
-            ]);
+            // transaction_nsu e slug são apenas identificadores para a consulta.
+            // Nenhum campo do retorno do navegador é persistido ou usado como prova de pagamento.
+            $verification = Http::timeout(10)->acceptJson()->post(
+                config('services.infinitepay.payment_check_url'),
+                [
+                    'handle' => config('services.infinitepay.handle'),
+                    'order_nsu' => $purchase->order_nsu,
+                    'transaction_nsu' => $transactionNsu,
+                    'slug' => $slug,
+                ]
+            );
 
-            // Compra de post avulso
-            if (str_starts_with($request->order_nsu, 'post-')) {
-                return $this->processarCheckoutSuccessPostCompra($request);
-            }
+            $confirmed = $verification->successful() ? $verification->json() : null;
+            $expectedAmount = (int) round((float) $purchase->valor * 100);
 
-            // Recarga de créditos (wallet)
-            if (str_starts_with($request->order_nsu, 'credito-')) {
-                return $this->processarCheckoutSuccessCredito($request);
-            }
-
-            // Pacote de mídia/áudio do chat
             if (
-                str_starts_with($request->order_nsu, 'chatmedia-')
-                || str_starts_with($request->order_nsu, 'chataudio-')
+                ! is_array($confirmed)
+                || ($confirmed['success'] ?? false) !== true
+                || ($confirmed['paid'] ?? false) !== true
+                || ! isset($confirmed['amount'])
+                || (int) $confirmed['amount'] !== $expectedAmount
+                || (isset($confirmed['order_nsu']) && (string) $confirmed['order_nsu'] !== (string) $purchase->order_nsu)
+                || (isset($confirmed['transaction_nsu']) && (string) $confirmed['transaction_nsu'] !== $transactionNsu)
             ) {
-                return $this->processarCheckoutSuccessChatMedia($request);
-            }
-
-            // Chamada de vídeo
-            if (str_starts_with($request->order_nsu, 'videocal-')) {
-                return $this->processarCheckoutSuccessChamadaVideo($request);
-            }
-
-            // Presentinho (doação no chat)
-            if (str_starts_with($request->order_nsu, 'presentinho-')) {
-                return $this->processarCheckoutSuccessPresentinho($request);
-            }
-
-            // Conteúdo exclusivo
-            if (str_starts_with($request->order_nsu, 'exclusivo-')) {
-                return $this->processarCheckoutSuccessConteudoExclusivo($request);
-            }
-
-            // Buscar assinatura pelo order_nsu
-            $assinatura = Assinatura::where('order_nsu', $request->order_nsu)->first();
-
-            if (! $assinatura) {
-                Log::warning('Assinatura não encontrada para order_nsu:', ['order_nsu' => $request->order_nsu]);
+                Log::warning('infinitepay_checkout_return_rejected', [
+                    'order_nsu' => $purchase->order_nsu,
+                    'user_id' => $authenticatedUser->id,
+                    'provider_http_status' => $verification->status(),
+                ]);
 
                 return response()->json([
                     'success' => false,
-                    'message' => 'Assinatura não encontrada para o order_nsu informado',
-                ], 404);
+                    'message' => 'Pagamento ainda não confirmado pela InfinitePay.',
+                ], 400);
             }
 
-            // Atualizar assinatura com dados da URL
-            $assinatura->update([
-                'capture_method' => $request->capture_method,
-                'transaction_nsu' => $request->transaction_nsu,
-                'invoice_slug' => $request->slug,
-                'receipt_url' => $request->receipt_url,
-                // Manter status como 'pendente' até confirmar com InfinitePay
-            ]);
+            // A partir daqui, os dados usados no processamento vêm da consulta oficial.
+            $verifiedPayload = [
+                'order_nsu' => $purchase->order_nsu,
+                'transaction_nsu' => $confirmed['transaction_nsu'] ?? $transactionNsu,
+                'invoice_slug' => $confirmed['slug'] ?? $confirmed['invoice_slug'] ?? null,
+                'receipt_url' => $confirmed['receipt_url'] ?? null,
+                'amount' => (int) $confirmed['amount'],
+                'paid_amount' => (int) ($confirmed['paid_amount'] ?? $confirmed['amount']),
+                'installments' => isset($confirmed['installments']) ? (int) $confirmed['installments'] : null,
+                'capture_method' => $confirmed['capture_method'] ?? null,
+            ];
+            $verifiedRequest = Request::create('/internal/infinitepay-confirmed', 'POST', $verifiedPayload);
 
-            Log::info('Assinatura atualizada com dados da URL:', [
-                'assinatura_id' => $assinatura->id,
-                'order_nsu' => $request->order_nsu,
-                'transaction_nsu' => $request->transaction_nsu,
-            ]);
-
-            // Agora consultar a API da InfinitePay para verificar o status do pagamento
-            Log::info('Consultando status na InfinitePay:', [
-                'handle' => config('services.infinitepay.handle'),
-                'order_nsu' => $request->order_nsu,
-                'transaction_nsu' => $request->transaction_nsu,
-                'slug' => $request->slug,
-            ]);
-
-            try {
-                $infinitePayPayload = [
-                    'handle' => config('services.infinitepay.handle'),
-                    'order_nsu' => $request->order_nsu,
-                    'transaction_nsu' => $request->transaction_nsu,
-                    'slug' => $request->slug,
-                ];
-
-                $infinitePayResponse = Http::post(config('services.infinitepay.payment_check_url'), $infinitePayPayload);
-
-                Log::info('infinitepay_payment_check_response', [
-                    'provider_http_status' => $infinitePayResponse->status(),
-                    'order_nsu' => $request->order_nsu,
-                ]);
-
-                if ($infinitePayResponse->successful()) {
-                    $infinitePayData = $infinitePayResponse->json();
-
-                    if (
-                        ($infinitePayData['paid'] ?? false) !== true
-                        || (int) ($infinitePayData['amount'] ?? -1) !== (int) round((float) $assinatura->valor * 100)
-                    ) {
-                        return response()->json([
-                            'success' => false,
-                            'message' => 'Pagamento não corresponde ao valor esperado.',
-                        ], 400);
-                    }
-
-                    // Atualizar assinatura somente após confirmação server-to-server.
-                    $updateData = [];
-
-                    if (isset($infinitePayData['paid'])) {
-                        $updateData['status'] = $infinitePayData['paid'] ? 'aprovado' : 'pendente';
-                    }
-
-                    if (isset($infinitePayData['paid_amount'])) {
-                        $updateData['paid_amount'] = $infinitePayData['paid_amount'] / 100; // Converter de centavos
-                    }
-
-                    if (isset($infinitePayData['installments'])) {
-                        $updateData['installments'] = $infinitePayData['installments'];
-                    }
-
-                    if (isset($infinitePayData['amount'])) {
-                        // Se não tem paid_amount, usar amount
-                        if (! isset($updateData['paid_amount'])) {
-                            $updateData['paid_amount'] = $infinitePayData['amount'] / 100;
-                        }
-                    }
-
-                    if (! empty($updateData)) {
-                        $assinatura->update($updateData);
-
-                        Log::info('Assinatura atualizada com dados da InfinitePay:', [
-                            'assinatura_id' => $assinatura->id,
-                            'update_data' => $updateData,
-                        ]);
-                    }
-
-                    $assinatura->refresh();
-                    if ($assinatura->status === 'aprovado') {
-                        if ($subscriber = User::find($assinatura->user_id)) {
-                            app(WelcomeMessageService::class)->sendOnFirstSubscription($subscriber);
-                        }
-                    }
-
-                    return response()->json($this->withCheckoutAuth([
-                        'success' => true,
-                        'message' => 'Dados salvos e status consultado com sucesso',
-                        'assinatura' => [
-                            'id' => $assinatura->id,
-                            'status' => $assinatura->status,
-                            'order_nsu' => $assinatura->order_nsu,
-                            'transaction_nsu' => $assinatura->transaction_nsu,
-                            'paid_amount' => $assinatura->paid_amount,
-                            'installments' => $assinatura->installments,
-                            'capture_method' => $assinatura->capture_method,
-                            'receipt_url' => $assinatura->receipt_url,
-                        ],
-                    ], User::find($assinatura->user_id), $assinatura->status === 'aprovado'));
-
-                } else {
-                    Log::warning('infinitepay_payment_check_failed', [
-                        'provider_http_status' => $infinitePayResponse->status(),
-                        'order_nsu' => $request->order_nsu,
-                    ]);
-
-                    return response()->json([
-                        'success' => false,
-                        'message' => 'Erro ao consultar status na InfinitePay',
-                    ], 400);
+            $response = DB::transaction(function () use ($orderNsu, $purchase, $verifiedRequest, $verifiedPayload) {
+                if (str_starts_with($orderNsu, 'post-')) {
+                    return $this->processarWebhookPostCompra($verifiedRequest);
                 }
 
-            } catch (\Exception $infinitePayException) {
-                Log::error('Exceção ao consultar InfinitePay:', [
-                    'erro' => $infinitePayException->getMessage(),
-                ]);
+                if (str_starts_with($orderNsu, 'credito-')) {
+                    return $this->processarWebhookCredito($verifiedRequest);
+                }
+
+                if (str_starts_with($orderNsu, 'chatmedia-') || str_starts_with($orderNsu, 'chataudio-')) {
+                    return $this->processarWebhookChatMedia($verifiedRequest);
+                }
+
+                if (str_starts_with($orderNsu, 'videocal-')) {
+                    return $this->processarWebhookChamadaVideo($verifiedRequest);
+                }
+
+                if (str_starts_with($orderNsu, 'presentinho-')) {
+                    return $this->processarWebhookPresentinho($verifiedRequest);
+                }
+
+                if (str_starts_with($orderNsu, 'exclusivo-')) {
+                    return $this->processarWebhookConteudoExclusivo($verifiedRequest);
+                }
+
+                $assinatura = Assinatura::whereKey($purchase->id)->lockForUpdate()->firstOrFail();
+                if ($assinatura->status !== 'aprovado') {
+                    $assinatura->update([
+                        'status' => 'aprovado',
+                        'transaction_nsu' => $verifiedPayload['transaction_nsu'],
+                        'invoice_slug' => $verifiedPayload['invoice_slug'],
+                        'receipt_url' => $verifiedPayload['receipt_url'],
+                        'paid_amount' => $verifiedPayload['paid_amount'] / 100,
+                        'installments' => $verifiedPayload['installments'],
+                        'capture_method' => $verifiedPayload['capture_method'],
+                        'payment_date' => now(),
+                    ]);
+
+                    if ($subscriber = User::find($assinatura->user_id)) {
+                        app(WelcomeMessageService::class)->sendOnFirstSubscription($subscriber);
+                    }
+                }
 
                 return response()->json([
-                    'success' => false,
-                    'message' => 'Erro ao consultar status na InfinitePay',
-                ], 500);
+                    'success' => true,
+                    'message' => 'Pagamento confirmado pela InfinitePay.',
+                    'assinatura' => [
+                        'id' => $assinatura->id,
+                        'status' => 'aprovado',
+                        'order_nsu' => $assinatura->order_nsu,
+                        'transaction_nsu' => $verifiedPayload['transaction_nsu'],
+                        'paid_amount' => $verifiedPayload['paid_amount'] / 100,
+                        'installments' => $verifiedPayload['installments'],
+                        'capture_method' => $verifiedPayload['capture_method'],
+                        'receipt_url' => $verifiedPayload['receipt_url'],
+                    ],
+                ]);
+            });
+
+            if ($response->getStatusCode() >= 400) {
+                return $response;
             }
 
-        } catch (\Illuminate\Validation\ValidationException $e) {
-            Log::error('Erro de validação:', [
-                'erros' => $e->errors(),
-                'order_nsu' => $request->input('order_nsu'),
+            $freshPurchase = $purchase->fresh();
+            $paid = $freshPurchase?->status === 'aprovado';
+            $payload = $response->getData(true);
+            if ($paid) {
+                $payload = $this->withCheckoutAuth($payload, $authenticatedUser, true);
+            }
+
+            return response()->json($payload, $response->getStatusCode());
+        } catch (\Throwable $e) {
+            Log::error('infinitepay_checkout_return_processing_failed', [
+                'order_nsu' => $orderNsu,
+                'user_id' => $authenticatedUser->id,
+                'exception' => get_class($e),
             ]);
 
             return response()->json([
                 'success' => false,
-                'message' => 'Dados inválidos',
-                'errors' => $e->errors(),
-            ], 400);
-
-        } catch (\Exception $e) {
-            Log::error('Erro interno ao processar checkout success:', [
-                'erro' => $e->getMessage(),
-                'order_nsu' => $request->input('order_nsu'),
-                'trace' => $e->getTraceAsString(),
-            ]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Erro interno do servidor',
-                'error' => $e->getMessage(),
-            ], 500);
+                'message' => 'Não foi possível confirmar o pagamento.',
+            ], 502);
         }
     }
 
