@@ -31,13 +31,7 @@ class UserController extends Controller
      */
     public function store(StoreUserRequest $request)
     {
-        $this->authorize('update', $user);
-
-        $validated = $request->safe()->only([
-            'nome', 'sobrenome', 'apelido', 'email', 'password', 'telefone', 'data_nascimento',
-            'notify_new_posts_email', 'notify_new_chat_message_email', 'notify_live_email',
-            'instagram', 'telegram', 'whatsapp', 'x_twitter', 'tiktok', 'facebook', 'privacy', 'sobre',
-        ]);
+        $validated = $request->validated();
         $validated['is_admin'] = false;
 
         if (isset($validated['password'])) {
@@ -117,7 +111,13 @@ class UserController extends Controller
     {
         $user = User::findOrFail($id);
 
-        $validated = $request->validated();
+        $this->authorize('update', $user);
+
+        $validated = $request->safe()->only([
+            'nome', 'sobrenome', 'apelido', 'email', 'password', 'telefone', 'data_nascimento',
+            'notify_new_posts_email', 'notify_new_chat_message_email', 'notify_live_email',
+            'instagram', 'telegram', 'whatsapp', 'x_twitter', 'tiktok', 'facebook', 'privacy', 'sobre',
+        ]);
 
         // Hash da senha se fornecida
         if (isset($validated['password'])) {
