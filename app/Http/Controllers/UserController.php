@@ -17,7 +17,9 @@ class UserController extends Controller
      */
     public function index()
     {
-        $users = User::all();
+        $this->authorize('viewAny', User::class);
+
+        $users = User::query()->select(['id', 'nome', 'sobrenome', 'apelido', 'path_img_avatar', 'path_img_banner', 'created_at'])->get();
 
         return response()->json([
             'data' => $users,
@@ -29,7 +31,14 @@ class UserController extends Controller
      */
     public function store(StoreUserRequest $request)
     {
-        $validated = $request->validated();
+        $this->authorize('update', $user);
+
+        $validated = $request->safe()->only([
+            'nome', 'sobrenome', 'apelido', 'email', 'password', 'telefone', 'data_nascimento',
+            'notify_new_posts_email', 'notify_new_chat_message_email', 'notify_live_email',
+            'instagram', 'telegram', 'whatsapp', 'x_twitter', 'tiktok', 'facebook', 'privacy', 'sobre',
+        ]);
+        $validated['is_admin'] = false;
 
         if (isset($validated['password'])) {
             $validated['password'] = Hash::make($validated['password']);
@@ -39,7 +48,7 @@ class UserController extends Controller
 
         return response()->json([
             'message' => 'Usuário criado com sucesso.',
-            'data' => $user,
+            'data' => $user->only(['id', 'nome', 'sobrenome', 'apelido', 'email', 'telefone', 'data_nascimento', 'path_img_avatar']),
         ], 201);
     }
 
@@ -49,9 +58,10 @@ class UserController extends Controller
     public function show(string $id)
     {
         $user = User::findOrFail($id);
+        $this->authorize('view', $user);
 
         return response()->json([
-            'data' => $user,
+            'data' => $user->only(['id', 'nome', 'sobrenome', 'apelido', 'path_img_avatar', 'path_img_banner', 'sobre', 'instagram', 'telegram', 'x_twitter', 'tiktok', 'facebook']),
         ]);
     }
 
@@ -141,6 +151,7 @@ class UserController extends Controller
     public function destroy(string $id)
     {
         $user = User::findOrFail($id);
+        $this->authorize('delete', $user);
         $user->delete();
 
         return response()->json([
@@ -154,6 +165,7 @@ class UserController extends Controller
     public function uploadBanner(Request $request, string $id)
     {
         $user = User::findOrFail($id);
+        $this->authorize('uploadBanner', $user);
 
         $request->validate([
             'banner' => 'required|image|mimes:jpeg,jpg,png,gif,webp|max:5120', // 5MB max
@@ -209,12 +221,8 @@ class UserController extends Controller
      */
     public function uploadAvatar(Request $request, string $id)
     {
-        $auth = $request->user();
         $user = User::findOrFail($id);
-
-        if (! $auth || (! $auth->isAdmin() && (int) $auth->id !== (int) $user->id)) {
-            return response()->json(['message' => 'Não autorizado.'], 403);
-        }
+        $this->authorize('uploadAvatar', $user);
 
         $request->validate([
             'avatar' => 'required|image|mimes:jpeg,jpg,png,gif,webp|max:2048', // 2MB max
