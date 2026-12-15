@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class UserController extends Controller
 {
@@ -166,7 +167,7 @@ class UserController extends Controller
         $this->authorize('uploadBanner', $user);
 
         $request->validate([
-            'banner' => 'required|image|mimes:jpeg,jpg,png,gif,webp|max:5120', // 5MB max
+            'banner' => 'required|image|mimetypes:image/jpeg,image/png,image/gif,image/webp|max:5120', // 5MB max
         ]);
 
         // Deletar banner antigo se existir
@@ -183,7 +184,7 @@ class UserController extends Controller
 
         // Upload do novo banner
         $file = $request->file('banner');
-        $path = "user/{$user->id}/banner/".time().'_'.$file->getClientOriginalName();
+        $path = "user/{$user->id}/banner/".Str::uuid().'.'.$this->extensionForMime($file->getMimeType());
         Storage::disk('s3')->put($path, file_get_contents($file), 'public');
 
         // Construir URL completa do R2
@@ -223,7 +224,7 @@ class UserController extends Controller
         $this->authorize('uploadAvatar', $user);
 
         $request->validate([
-            'avatar' => 'required|image|mimes:jpeg,jpg,png,gif,webp|max:2048', // 2MB max
+            'avatar' => 'required|image|mimetypes:image/jpeg,image/png,image/gif,image/webp|max:2048', // 2MB max
         ]);
 
         // Deletar avatar antigo se existir
@@ -240,7 +241,7 @@ class UserController extends Controller
 
         // Upload do novo avatar
         $file = $request->file('avatar');
-        $path = "user/{$user->id}/avatar/".time().'_'.$file->getClientOriginalName();
+        $path = "user/{$user->id}/avatar/".Str::uuid().'.'.$this->extensionForMime($file->getMimeType());
         Storage::disk('s3')->put($path, file_get_contents($file), 'public');
 
         // Construir URL completa do R2
@@ -286,7 +287,7 @@ class UserController extends Controller
 
         $request->validate([
             'type' => 'required|string|in:desktop,mobile',
-            'wallpaper' => 'required|image|mimes:jpeg,jpg,png,gif,webp|max:8192',
+            'wallpaper' => 'required|image|mimetypes:image/jpeg,image/png,image/gif,image/webp|max:8192',
         ]);
 
         $type = $request->input('type');
@@ -297,7 +298,7 @@ class UserController extends Controller
         }
 
         $file = $request->file('wallpaper');
-        $path = "user/{$user->id}/chat-wallpaper/{$type}/".time().'_'.$file->getClientOriginalName();
+        $path = "user/{$user->id}/chat-wallpaper/{$type}/".Str::uuid().'.'.$this->extensionForMime($file->getMimeType());
         Storage::disk('s3')->put($path, file_get_contents($file), 'public');
 
         $url = $this->buildPublicS3Url($path);
@@ -376,11 +377,8 @@ class UserController extends Controller
             $this->deleteS3PathFromUrl($user->{$field});
         }
 
-        $ext = $file->getClientOriginalExtension() ?: match ($type) {
-            'image' => 'jpg',
-            'video' => 'mp4',
-            default => 'webm',
-        };
+        $mime = $file->getMimeType();
+        $ext = $this->extensionForMime($mime);
         $path = "user/{$user->id}/welcome/{$type}/".time().'_'.uniqid().'.'.$ext;
         Storage::disk('s3')->put($path, file_get_contents($file->getRealPath()), 'public');
 
@@ -437,6 +435,25 @@ class UserController extends Controller
             'type' => $type,
             'data' => $user->fresh(),
         ]);
+    }
+
+    private function extensionForMime(?string $mime): string
+    {
+        return match ($mime) {
+            'image/jpeg' => 'jpg',
+            'image/png' => 'png',
+            'image/gif' => 'gif',
+            'image/webp' => 'webp',
+            'video/mp4' => 'mp4',
+            'video/webm' => 'webm',
+            'video/quicktime' => 'mov',
+            'audio/mpeg' => 'mp3',
+            'audio/ogg' => 'ogg',
+            'audio/mp4', 'audio/x-m4a' => 'm4a',
+            'audio/wav', 'audio/x-wav' => 'wav',
+            'audio/aac' => 'aac',
+            default => throw new \\InvalidArgumentException('MIME não permitido.'),
+        };
     }
 
     private function deleteS3PathFromUrl(?string $url): void
