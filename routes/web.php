@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\Redirect;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
-    return response('OK');
+    echo "Hello World";
 });
 
 Route::get('/email/verify/{id}/{hash}', function (Request $request, string $id, string $hash) {
