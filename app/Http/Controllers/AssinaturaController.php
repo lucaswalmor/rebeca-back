@@ -479,7 +479,7 @@ class AssinaturaController extends Controller
 
                 Log::info('Resposta da InfinitePay:', [
                     'status' => $infinitePayResponse->status(),
-                    'body' => $infinitePayResponse->body(),
+                    'provider_http_status' => $infinitePayResponse->status(),
                     'json' => $infinitePayResponse->json(),
                 ]);
 
@@ -543,7 +543,7 @@ class AssinaturaController extends Controller
                 } else {
                     Log::error('Erro na resposta da InfinitePay:', [
                         'status' => $infinitePayResponse->status(),
-                        'body' => $infinitePayResponse->body(),
+                        'provider_http_status' => $infinitePayResponse->status(),
                         'json' => $infinitePayResponse->json(),
                     ]);
 
@@ -552,7 +552,7 @@ class AssinaturaController extends Controller
                         'message' => 'Erro ao consultar status na InfinitePay',
                         'infinitepay_error' => [
                             'status' => $infinitePayResponse->status(),
-                            'body' => $infinitePayResponse->body(),
+                            'provider_http_status' => $infinitePayResponse->status(),
                             'json' => $infinitePayResponse->json(),
                         ],
                     ], 400);
@@ -574,7 +574,7 @@ class AssinaturaController extends Controller
         } catch (\Illuminate\Validation\ValidationException $e) {
             Log::error('Erro de validação:', [
                 'erros' => $e->errors(),
-                'dados' => $request->all(),
+                'order_nsu' => $request->input('order_nsu'),
             ]);
 
             return response()->json([
@@ -586,7 +586,7 @@ class AssinaturaController extends Controller
         } catch (\Exception $e) {
             Log::error('Erro interno ao processar checkout success:', [
                 'erro' => $e->getMessage(),
-                'dados' => $request->all(),
+                'order_nsu' => $request->input('order_nsu'),
                 'trace' => $e->getTraceAsString(),
             ]);
 
