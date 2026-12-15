@@ -215,6 +215,9 @@ class AuthController extends Controller
             'notify_new_chat_message_email' => true,
             'notify_live_email' => true,
         ]);
+        $user->is_admin = false;
+        $user->is_blocked = false;
+        $user->save();
 
         event(new Registered($user));
 
