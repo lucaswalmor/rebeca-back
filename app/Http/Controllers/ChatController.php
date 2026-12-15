@@ -584,7 +584,9 @@ class ChatController extends Controller
             return response()->json(['message' => 'Assinante inválido.'], 422);
         }
 
-        $subscriber->update(['chat_blocked' => true]);
+        $subscriber->chat_blocked = true;
+        $subscriber->save();
+        \\Illuminate\\Support\\Facades\\Log::warning('admin_user_chat_blocked', ['actor_user_id' => $user->id, 'target_user_id' => $subscriber->id, 'old_value' => false, 'new_value' => true, 'ip' => $request->ip()]);
         $conversation->load(['admin', 'subscriber', 'latestMessage']);
 
         return response()->json([
@@ -608,7 +610,9 @@ class ChatController extends Controller
             return response()->json(['message' => 'Assinante inválido.'], 422);
         }
 
-        $subscriber->update(['chat_blocked' => false]);
+        $subscriber->chat_blocked = false;
+        $subscriber->save();
+        \\Illuminate\\Support\\Facades\\Log::warning('admin_user_chat_unblocked', ['actor_user_id' => $user->id, 'target_user_id' => $subscriber->id, 'old_value' => true, 'new_value' => false, 'ip' => $request->ip()]);
         $conversation->load(['admin', 'subscriber', 'latestMessage']);
 
         return response()->json([
