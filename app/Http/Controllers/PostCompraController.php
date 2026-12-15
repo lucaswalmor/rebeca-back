@@ -108,7 +108,7 @@ class PostCompraController extends Controller
                     'link' => $link,
                     'compra_id' => $compraPendente->id,
                 ]);
-            } catch (\\Throwable $e) {
+            } catch (\Throwable $e) {
                 Log::error('[POST_COMPRA] Falha ao gerar link para compra pendente.', [
                     'compra_id' => $compraPendente->id,
                     'exception' => get_class($e),
