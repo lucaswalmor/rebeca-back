@@ -345,7 +345,7 @@ class ChatController extends Controller
                 }
 
                 foreach ($preparedMedia as $mediaItem) {
-                    $mediaPath = 'chat/'.$conversation->id.'/'.time().'_'.uniqid().'.'.$mediaItem['ext'];
+                    $mediaPath = 'chat/'.$conversation->id.'/'.Str::uuid().'.'.$mediaItem['ext'];
                     Storage::disk('s3')->put($mediaPath, $mediaItem['binary'], 'public');
                     $mediaUrl = rtrim((string) env('AWS_URL'), '/').'/'.$mediaPath;
 
@@ -374,7 +374,7 @@ class ChatController extends Controller
                 }
 
                 if ($audioBinary !== null) {
-                    $mediaPath = 'chat/'.$conversation->id.'/'.time().'_'.uniqid().'.'.$audioExt;
+                    $mediaPath = 'chat/'.$conversation->id.'/'.Str::uuid().'.'.$audioExt;
                     Storage::disk('s3')->put($mediaPath, $audioBinary, 'public');
                     $mediaUrl = rtrim((string) env('AWS_URL'), '/').'/'.$mediaPath;
 
