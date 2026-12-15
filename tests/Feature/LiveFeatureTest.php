@@ -27,9 +27,10 @@ class LiveFeatureTest extends TestCase
             'is_admin' => false,
             'creditos' => 0,
         ], $overrides));
-        if (array_key_exists('is_admin', $overrides)) {
-            $user->is_admin = (bool) $overrides['is_admin'];
-            $user->save();
+        foreach (['is_admin', 'creditos'] as $field) {
+            if (array_key_exists($field, $overrides)) {
+                $user->{$field} = $overrides[$field];
+            }
         }
 
         $user->email_verified_at = now();
