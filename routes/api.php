@@ -214,7 +214,7 @@ Route::middleware(['auth:sanctum', 'can:admin'])
         Route::post('/lives/{id}/participants/{userId}/moderator', 'setModerator');
     });
 
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'verified'])
     ->controller(LiveController::class)
     ->group(function () {
         Route::get('/lives/{uuid}', 'show');
@@ -226,7 +226,7 @@ Route::middleware('auth:sanctum')
 // Broadcasting auth (Sanctum Bearer)
 Route::post('/broadcasting/auth', function (Request $request) {
     return Broadcast::auth($request);
-})->middleware('auth:sanctum');
+})->middleware(['auth:sanctum', 'verified']);
 
 // Chat em tempo real
 Route::middleware(['auth:sanctum', 'verified'])
