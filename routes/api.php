@@ -56,7 +56,7 @@ Route::get('/user', function (Request $request) {
 Route::get('/users/apelido/{apelido}', [UserController::class, 'findByApelido']);
 
 // Rotas de administração de usuários
-Route::middleware(['auth:sanctum', 'can:admin'])->patch('/admin/users/{user}/role', [\\App\\Http\\Controllers\\AdminUserController::class, 'updateRole']);
+Route::middleware(['auth:sanctum', 'can:admin'])->patch('/admin/users/{user}/role', [\App\Http\Controllers\AdminUserController::class, 'updateRole']);
 
 // Rotas de usuários
 Route::middleware('auth:sanctum')->group(function () {
@@ -171,7 +171,7 @@ Route::middleware(['auth:sanctum', 'can:admin'])
         Route::delete('/assinantes/{id}', 'destroy');
     });
 
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'can:admin'])
     ->prefix('admin')
     ->controller(AiChatController::class)
     ->group(function () {
@@ -181,7 +181,7 @@ Route::middleware('auth:sanctum')
         Route::post('/ai-chat/conversations/{id}/toggle', 'toggleConversation');
     });
 
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'can:admin'])
     ->prefix('admin')
     ->controller(WhatsAppInstanceController::class)
     ->group(function () {
@@ -195,7 +195,7 @@ Route::middleware('auth:sanctum')
 
 Route::post('/webhooks/evolution', EvolutionWebhookController::class);
 
-Route::middleware('auth:sanctum')
+Route::middleware(['auth:sanctum', 'can:admin'])
     ->prefix('admin')
     ->controller(AdminLiveController::class)
     ->group(function () {
