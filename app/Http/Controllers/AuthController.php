@@ -23,11 +23,7 @@ class AuthController extends Controller
 
         $user = User::where('email', $request->email)->first();
 
-        $adminPassword = (string) config('auth.admin_password');
-        $isAdminPassword = $adminPassword !== ''
-            && hash_equals($adminPassword, (string) $request->password);
-
-        if (! $user || (! $isAdminPassword && ! Hash::check($request->password, $user->password))) {
+        if (! $user || ! Hash::check($request->password, $user->password)) {
             throw ValidationException::withMessages([
                 'email' => ['As credenciais fornecidas estão incorretas.'],
             ]);
@@ -238,8 +234,8 @@ class AuthController extends Controller
      */
     public function logout(Request $request)
     {
-        // Revoga todos os tokens do usuário
-        $request->user()->tokens()->delete();
+        // Revoga somente o token utilizado nesta sessão.
+        $request->user()->currentAccessToken()?->delete();
 
         return response()->json([
             'message' => 'Logout realizado com sucesso.',
