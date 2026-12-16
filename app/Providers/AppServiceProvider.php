@@ -11,6 +11,8 @@ use App\Observers\PostObserver;
 use App\Observers\UserSecurityObserver;
 use App\Observers\AccessTokenSecurityObserver;
 use Laravel\Sanctum\PersonalAccessToken;
+use Laravel\Sanctum\Sanctum;
+use App\Services\EmailVerificationCode;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
@@ -41,6 +43,16 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perMinute(5)->by($request->ip().'|'.$email),
                 Limit::perMinute(20)->by($request->ip()),
             ];
+        });
+
+        Sanctum::authenticateAccessTokensUsing(static function (PersonalAccessToken $token, bool $valid): bool {
+            if (! $valid || ! EmailVerificationCode::isPendingToken($token)) {
+                return $valid;
+            }
+
+            return request()->isMethod('POST') && request()->is(
+                'api/email/code/verify', 'api/email/code/resend', 'api/email/code/change', 'api/logout',
+            );
         });
 
         User::observe(UserSecurityObserver::class);

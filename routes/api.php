@@ -36,6 +36,13 @@ Route::get('/', function () {
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:auth');
 Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:auth');
 Route::post('/logout', [AuthController::class, 'logout'])->middleware('auth:sanctum');
+Route::middleware(['auth:sanctum', 'throttle:10,1'])
+    ->prefix('email/code')
+    ->group(function () {
+        Route::post('/verify', [\App\Http\Controllers\EmailVerificationCodeController::class, 'verify']);
+        Route::post('/resend', [\App\Http\Controllers\EmailVerificationCodeController::class, 'resend']);
+        Route::post('/change', [\App\Http\Controllers\EmailVerificationCodeController::class, 'change']);
+    });
 Route::post('/email/verification-notification', function (Request $request) {
     if ($request->user()->hasVerifiedEmail()) {
         return response()->json(['message' => 'E-mail já verificado.']);

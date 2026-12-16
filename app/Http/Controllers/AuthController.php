@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\EmailVerificationCode;
 use App\Services\SecurityAudit;
 use App\Rules\UniqueNickname;
 use Illuminate\Support\Facades\DB;
@@ -38,6 +39,10 @@ class AuthController extends Controller
             throw ValidationException::withMessages([
                 'email' => ['Sua conta está bloqueada. Entre em contato com o suporte.'],
             ]);
+        }
+
+        if (config('email-verification.code_enabled') && ! $user->hasVerifiedEmail()) {
+            return response()->json(app(EmailVerificationCode::class)->start($user));
         }
 
         return DB::transaction(function () use ($user, $request) {
@@ -224,6 +229,10 @@ class AuthController extends Controller
         $user->is_admin = false;
         $user->is_blocked = false;
         $user->save();
+
+        if (config('email-verification.code_enabled')) {
+            return response()->json(app(EmailVerificationCode::class)->start($user), 201);
+        }
 
         event(new Registered($user));
 
