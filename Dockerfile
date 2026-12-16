@@ -2,6 +2,10 @@ FROM php:8.3.30-fpm
 
 RUN apt-get update && apt-get install -y \
     nginx \
+    age \
+    bash \
+    gzip \
+    mariadb-client \
     curl \
     zip \
     unzip \

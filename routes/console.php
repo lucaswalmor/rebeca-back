@@ -9,3 +9,10 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('xai:check-low-balance')->everyFifteenMinutes();
+
+if (config('database-backup.enabled')) {
+    Schedule::command('backup:database')
+        ->dailyAt(config('database-backup.time'))
+        ->timezone(config('database-backup.timezone'))
+        ->withoutOverlapping(120);
+}
