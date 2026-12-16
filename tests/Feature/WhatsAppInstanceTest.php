@@ -100,16 +100,16 @@ class WhatsAppInstanceTest extends TestCase
 
         $this->withHeader('X-Evolution-Webhook-Secret', 'test-evolution-secret')
             ->postJson('/api/webhooks/evolution', [
-            'event' => 'CONNECTION_UPDATE',
-            'instance' => 'rebeca_webhook',
-            'data' => [
-                'state' => 'open',
-                'instance' => [
+                'event' => 'CONNECTION_UPDATE',
+                'instance' => 'rebeca_webhook',
+                'data' => [
                     'state' => 'open',
-                    'ownerJid' => '5511999999999@s.whatsapp.net',
+                    'instance' => [
+                        'state' => 'open',
+                        'ownerJid' => '5511999999999@s.whatsapp.net',
+                    ],
                 ],
-            ],
-        ])->assertSuccessful();
+            ])->assertSuccessful();
 
         $instance->refresh();
         $this->assertSame(WhatsAppInstance::STATUS_CONECTADO, $instance->status);
