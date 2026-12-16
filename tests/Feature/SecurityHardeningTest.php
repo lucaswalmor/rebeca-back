@@ -51,6 +51,8 @@ class SecurityHardeningTest extends TestCase
         $this->assertFalse((bool) $actor->fresh()->is_admin);
         $this->assertFalse((bool) $actor->fresh()->is_blocked);
 
+        $usersBefore = User::count();
+
         $this->actingAs($actor, 'sanctum')
             ->postJson('/api/users', [
                 'nome' => 'Novo',
@@ -63,11 +65,9 @@ class SecurityHardeningTest extends TestCase
                 'is_admin' => true,
                 'is_blocked' => true,
             ])
-            ->assertCreated();
+            ->assertForbidden();
 
-        $created = User::query()->latest('id')->first();
-        $this->assertFalse((bool) $created->is_admin);
-        $this->assertFalse((bool) $created->is_blocked);
+        $this->assertSame($usersBefore, User::count());
 
         $registrationEmail = uniqid('register_', true).'@example.com';
         $this->postJson('/api/register', [
@@ -259,7 +259,7 @@ class SecurityHardeningTest extends TestCase
     public function test_post_upload_rejects_oversized_and_invalid_mime_files(): void
     {
         Storage::fake('s3');
-        $user = $this->makeUser();
+        $user = $this->makeUser(['is_admin' => true]);
         $post = Post::create([
             'user_id' => $user->id,
             'tipo_post' => 2,
