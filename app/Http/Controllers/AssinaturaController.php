@@ -496,6 +496,25 @@ class AssinaturaController extends Controller
             $verifiedRequest = Request::create('/internal/infinitepay-confirmed', 'POST', $verifiedPayload);
 
             $response = DB::transaction(function () use ($orderNsu, $purchase, $verifiedRequest, $verifiedPayload) {
+                DB::table('infinitepay_webhook_events')->insertOrIgnore([
+                    'transaction_nsu' => $verifiedPayload['transaction_nsu'],
+                    'order_nsu' => $orderNsu,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+                $event = DB::table('infinitepay_webhook_events')
+                    ->where('transaction_nsu', $verifiedPayload['transaction_nsu'])
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($event?->processed_at !== null) {
+                    return response()->json([
+                        'success' => true,
+                        'message' => 'Pagamento já processado.',
+                    ]);
+                }
+
                 if (str_starts_with($orderNsu, 'post-')) {
                     return $this->processarWebhookPostCompra($verifiedRequest);
                 }
