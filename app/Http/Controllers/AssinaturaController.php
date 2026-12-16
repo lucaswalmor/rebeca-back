@@ -523,61 +523,59 @@ class AssinaturaController extends Controller
                 }
 
                 if (str_starts_with($orderNsu, 'post-')) {
-                    return $this->processarWebhookPostCompra($verifiedRequest);
-                }
+                    $response = $this->processarWebhookPostCompra($verifiedRequest);
+                } elseif (str_starts_with($orderNsu, 'credito-')) {
+                    $response = $this->processarWebhookCredito($verifiedRequest);
+                } elseif (str_starts_with($orderNsu, 'chatmedia-') || str_starts_with($orderNsu, 'chataudio-')) {
+                    $response = $this->processarWebhookChatMedia($verifiedRequest);
+                } elseif (str_starts_with($orderNsu, 'videocal-')) {
+                    $response = $this->processarWebhookChamadaVideo($verifiedRequest);
+                } elseif (str_starts_with($orderNsu, 'presentinho-')) {
+                    $response = $this->processarWebhookPresentinho($verifiedRequest);
+                } elseif (str_starts_with($orderNsu, 'exclusivo-')) {
+                    $response = $this->processarWebhookConteudoExclusivo($verifiedRequest);
+                } else {
+                    $assinatura = Assinatura::whereKey($purchase->id)->lockForUpdate()->firstOrFail();
+                    if ($assinatura->status !== 'aprovado') {
+                        $assinatura->update([
+                            'status' => 'aprovado',
+                            'transaction_nsu' => $verifiedPayload['transaction_nsu'],
+                            'invoice_slug' => $verifiedPayload['invoice_slug'],
+                            'receipt_url' => $verifiedPayload['receipt_url'],
+                            'paid_amount' => $verifiedPayload['paid_amount'] / 100,
+                            'installments' => $verifiedPayload['installments'],
+                            'capture_method' => $verifiedPayload['capture_method'],
+                            'payment_date' => now(),
+                        ]);
 
-                if (str_starts_with($orderNsu, 'credito-')) {
-                    return $this->processarWebhookCredito($verifiedRequest);
-                }
-
-                if (str_starts_with($orderNsu, 'chatmedia-') || str_starts_with($orderNsu, 'chataudio-')) {
-                    return $this->processarWebhookChatMedia($verifiedRequest);
-                }
-
-                if (str_starts_with($orderNsu, 'videocal-')) {
-                    return $this->processarWebhookChamadaVideo($verifiedRequest);
-                }
-
-                if (str_starts_with($orderNsu, 'presentinho-')) {
-                    return $this->processarWebhookPresentinho($verifiedRequest);
-                }
-
-                if (str_starts_with($orderNsu, 'exclusivo-')) {
-                    return $this->processarWebhookConteudoExclusivo($verifiedRequest);
-                }
-
-                $assinatura = Assinatura::whereKey($purchase->id)->lockForUpdate()->firstOrFail();
-                if ($assinatura->status !== 'aprovado') {
-                    $assinatura->update([
-                        'status' => 'aprovado',
-                        'transaction_nsu' => $verifiedPayload['transaction_nsu'],
-                        'invoice_slug' => $verifiedPayload['invoice_slug'],
-                        'receipt_url' => $verifiedPayload['receipt_url'],
-                        'paid_amount' => $verifiedPayload['paid_amount'] / 100,
-                        'installments' => $verifiedPayload['installments'],
-                        'capture_method' => $verifiedPayload['capture_method'],
-                        'payment_date' => now(),
-                    ]);
-
-                    if ($subscriber = User::find($assinatura->user_id)) {
-                        app(WelcomeMessageService::class)->sendOnFirstSubscription($subscriber);
+                        if ($subscriber = User::find($assinatura->user_id)) {
+                            app(WelcomeMessageService::class)->sendOnFirstSubscription($subscriber);
+                        }
                     }
+
+                    $response = response()->json([
+                        'success' => true,
+                        'message' => 'Pagamento confirmado pela InfinitePay.',
+                        'assinatura' => [
+                            'id' => $assinatura->id,
+                            'status' => 'aprovado',
+                            'order_nsu' => $assinatura->order_nsu,
+                            'transaction_nsu' => $verifiedPayload['transaction_nsu'],
+                            'paid_amount' => $verifiedPayload['paid_amount'] / 100,
+                            'installments' => $verifiedPayload['installments'],
+                            'capture_method' => $verifiedPayload['capture_method'],
+                            'receipt_url' => $verifiedPayload['receipt_url'],
+                        ],
+                    ]);
                 }
 
-                return response()->json([
-                    'success' => true,
-                    'message' => 'Pagamento confirmado pela InfinitePay.',
-                    'assinatura' => [
-                        'id' => $assinatura->id,
-                        'status' => 'aprovado',
-                        'order_nsu' => $assinatura->order_nsu,
-                        'transaction_nsu' => $verifiedPayload['transaction_nsu'],
-                        'paid_amount' => $verifiedPayload['paid_amount'] / 100,
-                        'installments' => $verifiedPayload['installments'],
-                        'capture_method' => $verifiedPayload['capture_method'],
-                        'receipt_url' => $verifiedPayload['receipt_url'],
-                    ],
-                ]);
+                if ($response->getStatusCode() < 400) {
+                    DB::table('infinitepay_webhook_events')
+                        ->where('transaction_nsu', $verifiedPayload['transaction_nsu'])
+                        ->update(['processed_at' => now(), 'updated_at' => now()]);
+                }
+
+                return $response;
             });
 
             if ($response->getStatusCode() >= 400) {
