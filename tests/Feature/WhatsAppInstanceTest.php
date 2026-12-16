@@ -96,7 +96,10 @@ class WhatsAppInstanceTest extends TestCase
             'status' => WhatsAppInstance::STATUS_AGUARDANDO_QR,
         ]);
 
-        $this->postJson('/api/webhooks/evolution', [
+        config(['evolution.webhook_secret' => 'test-evolution-secret']);
+
+        $this->withHeader('X-Evolution-Webhook-Secret', 'test-evolution-secret')
+            ->postJson('/api/webhooks/evolution', [
             'event' => 'CONNECTION_UPDATE',
             'instance' => 'rebeca_webhook',
             'data' => [
