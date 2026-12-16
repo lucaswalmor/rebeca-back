@@ -508,6 +508,13 @@ class AssinaturaController extends Controller
                     ->lockForUpdate()
                     ->first();
 
+                if ($event && (string) $event->order_nsu !== $orderNsu) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Transação vinculada a outro pedido.',
+                    ], 409);
+                }
+
                 if ($event?->processed_at !== null) {
                     return response()->json([
                         'success' => true,
