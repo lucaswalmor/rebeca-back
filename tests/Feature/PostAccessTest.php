@@ -304,7 +304,7 @@ class PostAccessTest extends TestCase
     {
         $admin = $this->createUser(['is_admin' => true, 'apelido' => 'owner']);
         $reader = $this->createUser(['apelido' => 'reader']);
-        $post = $this->createPostWithMedia($admin);
+        $post = Post::withoutEvents(fn () => $this->createPostWithMedia($admin));
         $comment = $post->comments()->create(['user_id' => $reader->id, 'comment' => 'Olá']);
         $comment->reply()->create(['user_id' => $admin->id, 'reply' => 'Oi']);
 
