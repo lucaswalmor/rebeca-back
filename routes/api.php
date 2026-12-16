@@ -140,9 +140,8 @@ Route::middleware(['auth:sanctum', 'verified'])
         Route::delete('/comment-replies/{id}', 'destroy');
     });
 
-// Retorno do checkout InfinitePay: precisa ser público.
-// O usuário volta de um domínio externo e frequentemente perde o Bearer token
-// (especialmente no mobile). A verificação usa order_nsu + payment_check da InfinitePay.
+// Retorno autenticado do checkout InfinitePay: confirma o titular do pedido
+// e consulta payment_check no servidor antes de conceder acesso ou crédito.
 Route::post('/assinaturas/processar-checkout-success', [AssinaturaController::class, 'processarCheckoutSuccess'])->middleware('auth:sanctum');
 
 // Rotas de assinaturas (autenticadas)

@@ -70,7 +70,7 @@ class UserController extends Controller
      */
     public function findByApelido(string $apelido, Request $request)
     {
-        $user = User::where('apelido', $apelido)->first();
+        $user = User::whereRaw('LOWER(apelido) = LOWER(?)', [$apelido])->orderBy('id')->first();
 
         if (! $user) {
             return response()->json([
@@ -130,10 +130,15 @@ class UserController extends Controller
             $validated['password'] = Hash::make($validated['password']);
         }
 
-        $user->update($validated);
+        \Illuminate\Support\Facades\DB::transaction(function () use ($user, $validated, $emailChanged): void {
+            $user->fill($validated);
+            if ($emailChanged) {
+                $user->forceFill(['email_verified_at' => null]);
+            }
+            $user->save();
+        });
 
         if ($emailChanged) {
-            $user->forceFill(['email_verified_at' => null])->save();
             $user->sendEmailVerificationNotification();
         }
 
@@ -150,7 +155,7 @@ class UserController extends Controller
     {
         $user = User::findOrFail($id);
         $this->authorize('delete', $user);
-        $user->delete();
+        \Illuminate\Support\Facades\DB::transaction(fn () => $user->delete());
 
         return response()->json([
             'message' => 'Usuário deletado com sucesso.',

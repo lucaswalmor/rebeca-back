@@ -8,6 +8,9 @@ use App\Models\User;
 use App\Policies\UserPolicy;
 use App\Observers\MessageObserver;
 use App\Observers\PostObserver;
+use App\Observers\UserSecurityObserver;
+use App\Observers\AccessTokenSecurityObserver;
+use Laravel\Sanctum\PersonalAccessToken;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
@@ -40,6 +43,8 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        User::observe(UserSecurityObserver::class);
+        PersonalAccessToken::observe(AccessTokenSecurityObserver::class);
         Post::observe(PostObserver::class);
         Message::observe(MessageObserver::class);
     }

@@ -136,6 +136,11 @@ class LiveFeatureTest extends TestCase
 
         $this->assertFalse($token->json('can_publish'));
         $this->assertNotEmpty($token->json('token'));
+
+        Config::set('services.livekit.api_secret', '');
+        $this->postJson('/api/lives/'.$live->uuid.'/token')
+            ->assertStatus(500)
+            ->assertExactJson(['message' => 'Não foi possível gerar o token da live.']);
     }
 
     public function test_paid_live_debits_credits(): void

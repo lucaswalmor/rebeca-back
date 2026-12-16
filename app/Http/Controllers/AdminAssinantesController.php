@@ -119,10 +119,8 @@ class AdminAssinantesController extends Controller
 
         $user = User::query()->where('is_admin', false)->findOrFail($id);
         $oldBlocked = (bool) $user->is_blocked;
-        $user->is_blocked = true;
-        $user->save();
+        DB::transaction(fn () => $user->forceFill(['is_blocked' => true])->save());
         Log::warning('admin_user_blocked', ['actor_user_id' => $admin->id, 'target_user_id' => $user->id, 'old_value' => $oldBlocked, 'new_value' => true, 'ip' => $request->ip()]);
-        $user->tokens()->delete();
 
         return response()->json([
             'message' => 'Cliente bloqueado. Ele não poderá entrar no sistema.',
@@ -139,8 +137,7 @@ class AdminAssinantesController extends Controller
 
         $user = User::query()->where('is_admin', false)->findOrFail($id);
         $oldBlocked = (bool) $user->is_blocked;
-        $user->is_blocked = false;
-        $user->save();
+        DB::transaction(fn () => $user->forceFill(['is_blocked' => false])->save());
         Log::warning('admin_user_unblocked', ['actor_user_id' => $admin->id, 'target_user_id' => $user->id, 'old_value' => $oldBlocked, 'new_value' => false, 'ip' => $request->ip()]);
 
         return response()->json([
@@ -158,8 +155,7 @@ class AdminAssinantesController extends Controller
 
         $user = User::query()->where('is_admin', false)->findOrFail($id);
         $oldChatBlocked = (bool) $user->chat_blocked;
-        $user->chat_blocked = true;
-        $user->save();
+        DB::transaction(fn () => $user->forceFill(['chat_blocked' => true])->save());
         Log::warning('admin_user_chat_blocked', ['actor_user_id' => $admin->id, 'target_user_id' => $user->id, 'old_value' => $oldChatBlocked, 'new_value' => true, 'ip' => $request->ip()]);
 
         return response()->json([
@@ -177,8 +173,7 @@ class AdminAssinantesController extends Controller
 
         $user = User::query()->where('is_admin', false)->findOrFail($id);
         $oldChatBlocked = (bool) $user->chat_blocked;
-        $user->chat_blocked = false;
-        $user->save();
+        DB::transaction(fn () => $user->forceFill(['chat_blocked' => false])->save());
         Log::warning('admin_user_chat_unblocked', ['actor_user_id' => $admin->id, 'target_user_id' => $user->id, 'old_value' => $oldChatBlocked, 'new_value' => false, 'ip' => $request->ip()]);
 
         return response()->json([
@@ -235,7 +230,6 @@ class AdminAssinantesController extends Controller
 
         DB::transaction(function () use ($user) {
             $this->revogarAssinaturasAtivas($user);
-            $user->tokens()->delete();
             $user->delete();
         });
 

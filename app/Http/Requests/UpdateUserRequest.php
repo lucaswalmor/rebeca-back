@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Rules\UniqueNickname;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use App\Models\User;
@@ -33,7 +34,7 @@ class UpdateUserRequest extends FormRequest
         return [
             'nome' => 'sometimes|string|max:255',
             'sobrenome' => 'sometimes|string|max:255',
-            'apelido' => 'sometimes|string|max:255',
+            'apelido' => ['bail', 'sometimes', 'string', 'max:255', new UniqueNickname((int) $userId)],
             'email' => ['sometimes', 'string', 'email', 'max:255', Rule::unique('users')->ignore($userId)],
             'password' => 'sometimes|string|min:6',
             'telefone' => 'sometimes|string|max:20',

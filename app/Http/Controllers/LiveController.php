@@ -12,6 +12,7 @@ use App\Services\CreditService;
 use App\Services\LiveKitService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 
 class LiveController extends Controller
@@ -145,9 +146,9 @@ class LiveController extends Controller
         try {
             $token = $liveKit->createToken($live, $user, $canPublish);
         } catch (\Throwable $e) {
-            return response()->json([
-                'message' => $e->getMessage(),
-            ], 500);
+            Log::warning('live_token_issue_failed', ['exception_class' => $e::class, 'live_id' => $live->id]);
+
+            return response()->json(['message' => 'Não foi possível gerar o token da live.'], 500);
         }
 
         return response()->json([

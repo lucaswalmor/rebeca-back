@@ -591,8 +591,7 @@ class ChatController extends Controller
         }
 
         $oldChatBlocked = (bool) $subscriber->chat_blocked;
-        $subscriber->chat_blocked = true;
-        $subscriber->save();
+        \Illuminate\Support\Facades\DB::transaction(fn () => $subscriber->forceFill(['chat_blocked' => true])->save());
         \Illuminate\Support\Facades\Log::warning('admin_user_chat_blocked', ['actor_user_id' => $user->id, 'target_user_id' => $subscriber->id, 'old_value' => $oldChatBlocked, 'new_value' => true, 'ip' => $request->ip()]);
         $conversation->load(['admin', 'subscriber', 'latestMessage']);
 
@@ -618,8 +617,7 @@ class ChatController extends Controller
         }
 
         $oldChatBlocked = (bool) $subscriber->chat_blocked;
-        $subscriber->chat_blocked = false;
-        $subscriber->save();
+        \Illuminate\Support\Facades\DB::transaction(fn () => $subscriber->forceFill(['chat_blocked' => false])->save());
         \Illuminate\Support\Facades\Log::warning('admin_user_chat_unblocked', ['actor_user_id' => $user->id, 'target_user_id' => $subscriber->id, 'old_value' => $oldChatBlocked, 'new_value' => false, 'ip' => $request->ip()]);
         $conversation->load(['admin', 'subscriber', 'latestMessage']);
 

@@ -1,0 +1,11 @@
+.env
+.env.*
+.git
+node_modules
+vendor
+storage/logs/*
+storage/app/*.sql
+tests
+**/*.zip
+**/*.md
+!README.md

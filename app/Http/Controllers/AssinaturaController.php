@@ -12,6 +12,8 @@ use App\Models\Presentinho;
 use App\Models\User;
 use App\Services\CreditService;
 use App\Services\WelcomeMessageService;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -292,21 +294,32 @@ class AssinaturaController extends Controller
                 ! is_array($confirmed)
                 || ($confirmed['success'] ?? false) !== true
                 || ($confirmed['paid'] ?? false) !== true
-                || (int) ($confirmed['amount'] ?? -1) !== (int) $validated['amount']
-                || (int) ($confirmed['paid_amount'] ?? -1) !== (int) $validated['paid_amount']
-                || (int) ($confirmed['installments'] ?? -1) !== (int) $validated['installments']
+                || filter_var($confirmed['amount'] ?? null, FILTER_VALIDATE_INT) !== (int) $validated['amount']
+                || filter_var($confirmed['paid_amount'] ?? null, FILTER_VALIDATE_INT) !== (int) $validated['paid_amount']
+                || filter_var($confirmed['installments'] ?? null, FILTER_VALIDATE_INT) !== (int) $validated['installments']
                 || (string) ($confirmed['capture_method'] ?? '') !== $validated['capture_method']
+                || (isset($confirmed['order_nsu']) && $confirmed['order_nsu'] !== $validated['order_nsu'])
+                || (isset($confirmed['transaction_nsu']) && $confirmed['transaction_nsu'] !== $validated['transaction_nsu'])
             ) {
                 Log::warning('infinitepay_webhook_payment_check_rejected', [
-                    'order_nsu' => $validated['order_nsu'],
-                    'transaction_nsu' => $validated['transaction_nsu'],
                     'provider_http_status' => $verification->status(),
                 ]);
 
                 return response()->json(['message' => 'Pagamento não confirmado pela InfinitePay.'], 400);
             }
 
-            return DB::transaction(function () use ($request, $validated) {
+            $verifiedRequest = Request::create('/internal/infinitepay-confirmed', 'POST', [
+                'order_nsu' => $validated['order_nsu'],
+                'transaction_nsu' => $validated['transaction_nsu'],
+                'invoice_slug' => $confirmed['slug'] ?? $confirmed['invoice_slug'] ?? $validated['invoice_slug'],
+                'receipt_url' => $confirmed['receipt_url'] ?? null,
+                'amount' => (int) $confirmed['amount'],
+                'paid_amount' => (int) $confirmed['paid_amount'],
+                'installments' => (int) $confirmed['installments'],
+                'capture_method' => $confirmed['capture_method'],
+            ]);
+
+            return DB::transaction(function () use ($verifiedRequest, $validated, $confirmed) {
                 DB::table('infinitepay_webhook_events')->insertOrIgnore([
                     'transaction_nsu' => $validated['transaction_nsu'],
                     'order_nsu' => $validated['order_nsu'],
@@ -319,40 +332,45 @@ class AssinaturaController extends Controller
                     ->lockForUpdate()
                     ->first();
 
-                if ($event?->processed_at !== null) {
+                $orderNsu = $validated['order_nsu'];
+                $model = match (true) {
+                    str_starts_with($orderNsu, 'post-') => PostCompra::class,
+                    str_starts_with($orderNsu, 'credito-') => CreditPurchase::class,
+                    str_starts_with($orderNsu, 'chatmedia-'), str_starts_with($orderNsu, 'chataudio-') => ChatMediaPurchase::class,
+                    str_starts_with($orderNsu, 'videocal-') => ChamadaVideo::class,
+                    str_starts_with($orderNsu, 'presentinho-') => Presentinho::class,
+                    str_starts_with($orderNsu, 'exclusivo-') => ConteudoExclusivo::class,
+                    default => Assinatura::class,
+                };
+                $purchase = $model::where('order_nsu', $orderNsu)->lockForUpdate()->first();
+                $this->assertConfirmedWebhookMatchesPurchase($purchase, $event, $orderNsu, (int) $confirmed['amount']);
+
+                if ($event->processed_at !== null) {
                     return response()->json(['message' => 'Webhook já processado anteriormente.'], 200);
                 }
-
-                $orderNsu = $validated['order_nsu'];
                 if (str_starts_with($orderNsu, 'post-')) {
-                    $response = $this->processarWebhookPostCompra($request);
+                    $response = $this->processarWebhookPostCompra($verifiedRequest);
                 } elseif (str_starts_with($orderNsu, 'credito-')) {
-                    $response = $this->processarWebhookCredito($request);
+                    $response = $this->processarWebhookCredito($verifiedRequest);
                 } elseif (str_starts_with($orderNsu, 'chatmedia-') || str_starts_with($orderNsu, 'chataudio-')) {
-                    $response = $this->processarWebhookChatMedia($request);
+                    $response = $this->processarWebhookChatMedia($verifiedRequest);
                 } elseif (str_starts_with($orderNsu, 'videocal-')) {
-                    $response = $this->processarWebhookChamadaVideo($request);
+                    $response = $this->processarWebhookChamadaVideo($verifiedRequest);
                 } elseif (str_starts_with($orderNsu, 'presentinho-')) {
-                    $response = $this->processarWebhookPresentinho($request);
+                    $response = $this->processarWebhookPresentinho($verifiedRequest);
                 } elseif (str_starts_with($orderNsu, 'exclusivo-')) {
-                    $response = $this->processarWebhookConteudoExclusivo($request);
+                    $response = $this->processarWebhookConteudoExclusivo($verifiedRequest);
                 } else {
-                    $assinatura = Assinatura::where('order_nsu', $orderNsu)->lockForUpdate()->first();
-
-                    if (! $assinatura) {
-                        return response()->json(['message' => 'Assinatura não encontrada.'], 404);
-                    }
+                    $assinatura = $purchase;
 
                     if ($assinatura->status === 'aprovado') {
                         $response = response()->json(['message' => 'Assinatura já aprovada.'], 200);
-                    } elseif ((int) round((float) $assinatura->valor * 100) !== (int) $validated['amount']) {
-                        return response()->json(['message' => 'Valor do pagamento não corresponde à assinatura.'], 400);
                     } else {
                         $assinatura->update([
                             'status' => 'aprovado',
                             'transaction_nsu' => $validated['transaction_nsu'],
-                            'invoice_slug' => $validated['invoice_slug'],
-                            'receipt_url' => $request->input('receipt_url'),
+                            'invoice_slug' => $verifiedRequest->invoice_slug,
+                            'receipt_url' => $verifiedRequest->receipt_url,
                             'paid_amount' => $validated['paid_amount'] / 100,
                             'installments' => $validated['installments'],
                             'capture_method' => $validated['capture_method'],
@@ -374,7 +392,7 @@ class AssinaturaController extends Controller
                 }
 
                 if ($response->getStatusCode() >= 400) {
-                    throw new \RuntimeException('Falha ao processar evento de pagamento.');
+                    throw new HttpResponseException($response);
                 }
 
                 DB::table('infinitepay_webhook_events')
@@ -383,6 +401,8 @@ class AssinaturaController extends Controller
 
                 return $response;
             });
+        } catch (HttpResponseException $e) {
+            return $e->getResponse();
         } catch (\Illuminate\Validation\ValidationException $e) {
             Log::warning('infinitepay_webhook_validation_failed', [
                 'fields' => array_keys($e->errors()),
@@ -392,11 +412,29 @@ class AssinaturaController extends Controller
             return response()->json(['message' => 'Dados inválidos.'], 400);
         } catch (\Throwable $e) {
             Log::error('infinitepay_webhook_processing_failed', [
-                'message' => $e->getMessage(),
-                'ip' => $request->ip(),
+                'exception_class' => $e::class,
             ]);
 
             return response()->json(['message' => 'Não foi possível processar o webhook.'], 500);
+        }
+    }
+
+    private function assertConfirmedWebhookMatchesPurchase(?Model $purchase, ?object $event, string $orderNsu, int $confirmedCents): void
+    {
+        if ($event === null || (string) $event->order_nsu !== $orderNsu) {
+            throw new HttpResponseException(response()->json(['message' => 'Transação vinculada a outro pedido.'], 409));
+        }
+
+        if ($purchase === null) {
+            throw new HttpResponseException(response()->json(['message' => 'Compra não encontrada.'], 404));
+        }
+
+        if ((string) $purchase->order_nsu !== $orderNsu) {
+            throw new HttpResponseException(response()->json(['message' => 'Transação vinculada a outro pedido.'], 409));
+        }
+
+        if ((int) round((float) $purchase->valor * 100) !== $confirmedCents) {
+            throw new HttpResponseException(response()->json(['message' => 'Valor do pagamento não corresponde ao pedido.'], 400));
         }
     }
 
@@ -684,95 +722,6 @@ class AssinaturaController extends Controller
         return response()->json(['message' => 'Webhook de compra processado com sucesso'], 200);
     }
 
-    private function processarCheckoutSuccessPostCompra(Request $request)
-    {
-        $compra = PostCompra::where('order_nsu', $request->order_nsu)->first();
-
-        if (! $compra) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Compra não encontrada para o order_nsu informado',
-            ], 404);
-        }
-
-        $compra->update([
-            'capture_method' => $request->capture_method,
-            'transaction_nsu' => $request->transaction_nsu,
-            'invoice_slug' => $request->slug,
-            'receipt_url' => $request->receipt_url,
-        ]);
-
-        try {
-            $infinitePayResponse = Http::post(config('services.infinitepay.payment_check_url'), [
-                'handle' => config('services.infinitepay.handle'),
-                'order_nsu' => $request->order_nsu,
-                'transaction_nsu' => $request->transaction_nsu,
-                'slug' => $request->slug,
-            ]);
-
-            if (! $infinitePayResponse->successful()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Erro ao consultar status na InfinitePay',
-                    'type' => 'post_compra',
-                ], 400);
-            }
-
-            $infinitePayData = $infinitePayResponse->json();
-            $updateData = [];
-
-            if (isset($infinitePayData['paid'])) {
-                $updateData['status'] = $infinitePayData['paid'] ? 'aprovado' : 'pendente';
-                if ($infinitePayData['paid']) {
-                    $updateData['payment_date'] = now();
-                }
-            }
-
-            if (isset($infinitePayData['paid_amount'])) {
-                $updateData['paid_amount'] = $infinitePayData['paid_amount'] / 100;
-            } elseif (isset($infinitePayData['amount'])) {
-                $updateData['paid_amount'] = $infinitePayData['amount'] / 100;
-            }
-
-            if (isset($infinitePayData['installments'])) {
-                $updateData['installments'] = $infinitePayData['installments'];
-            }
-
-            if (! empty($updateData)) {
-                $compra->update($updateData);
-            }
-
-            $compra->refresh();
-
-            return response()->json($this->withCheckoutAuth([
-                'success' => true,
-                'message' => 'Compra processada com sucesso',
-                'type' => 'post_compra',
-                'assinatura' => [
-                    'id' => $compra->id,
-                    'status' => $compra->status,
-                    'order_nsu' => $compra->order_nsu,
-                    'transaction_nsu' => $compra->transaction_nsu,
-                    'paid_amount' => $compra->paid_amount,
-                    'installments' => $compra->installments,
-                    'capture_method' => $compra->capture_method,
-                    'receipt_url' => $compra->receipt_url,
-                    'post_id' => $compra->post_id,
-                ],
-            ], User::find($compra->user_id), $compra->status === 'aprovado'));
-        } catch (\Exception $e) {
-            Log::error('Erro ao processar checkout success de compra de post:', [
-                'erro' => $e->getMessage(),
-            ]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Erro ao processar compra',
-                'type' => 'post_compra',
-            ], 500);
-        }
-    }
-
     private function checkoutAuthPayload(?User $user): ?array
     {
         if (! $user) {
@@ -852,97 +801,6 @@ class AssinaturaController extends Controller
         return response()->json(['message' => 'Webhook de recarga processado com sucesso'], 200);
     }
 
-    private function processarCheckoutSuccessCredito(Request $request)
-    {
-        $purchase = CreditPurchase::where('order_nsu', $request->order_nsu)->first();
-
-        if (! $purchase) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Recarga não encontrada',
-                'type' => 'credito',
-            ], 404);
-        }
-
-        $purchase->update([
-            'capture_method' => $request->capture_method,
-            'transaction_nsu' => $request->transaction_nsu,
-            'invoice_slug' => $request->slug,
-            'receipt_url' => $request->receipt_url,
-        ]);
-
-        try {
-            $infinitePayResponse = Http::post(config('services.infinitepay.payment_check_url'), [
-                'handle' => config('services.infinitepay.handle', 'rehantunes06'),
-                'order_nsu' => $request->order_nsu,
-                'transaction_nsu' => $request->transaction_nsu,
-                'slug' => $request->slug,
-            ]);
-
-            if (! $infinitePayResponse->successful()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Erro ao consultar status na InfinitePay',
-                    'type' => 'credito',
-                ], 400);
-            }
-
-            $infinitePayData = $infinitePayResponse->json();
-            $paid = ! empty($infinitePayData['paid']);
-
-            if ($paid && $purchase->status !== 'aprovado') {
-                DB::transaction(function () use ($request, $infinitePayData) {
-                    $purchase = CreditPurchase::where('order_nsu', $request->order_nsu)->lockForUpdate()->first();
-                    if (! $purchase || $purchase->status === 'aprovado') {
-                        return;
-                    }
-
-                    $purchase->update([
-                        'status' => 'aprovado',
-                        'payment_date' => now(),
-                        'paid_amount' => isset($infinitePayData['paid_amount'])
-                            ? $infinitePayData['paid_amount'] / 100
-                            : ($infinitePayData['amount'] ?? 0) / 100,
-                        'installments' => $infinitePayData['installments'] ?? $purchase->installments,
-                    ]);
-
-                    $user = User::findOrFail($purchase->user_id);
-                    app(CreditService::class)->credit(
-                        $user,
-                        (float) $purchase->valor,
-                        'recarga',
-                        $purchase->id,
-                        'Recarga de créditos via InfinitePay',
-                        $purchase->order_nsu,
-                    );
-                });
-            }
-
-            $purchase->refresh();
-            $user = User::find($purchase->user_id);
-
-            return response()->json($this->withCheckoutAuth([
-                'success' => true,
-                'type' => 'credito',
-                'paid' => $purchase->status === 'aprovado',
-                'data' => [
-                    'id' => $purchase->id,
-                    'status' => $purchase->status,
-                    'valor' => $purchase->valor,
-                    'creditos' => $user ? round((float) $user->fresh()->creditos, 2) : null,
-                ],
-            ], $user, $purchase->status === 'aprovado'));
-        } catch (\Throwable $e) {
-            Log::error('[CREDITOS] Erro checkout success recarga:', ['erro' => $e->getMessage()]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Erro ao processar recarga',
-                'type' => 'credito',
-            ], 500);
-        }
-    }
-
     private function processarWebhookChatMedia(Request $request)
     {
         $purchase = ChatMediaPurchase::where('order_nsu', $request->order_nsu)->first();
@@ -980,90 +838,6 @@ class AssinaturaController extends Controller
         ]);
 
         return response()->json(['message' => 'Webhook de pacote chat processado com sucesso'], 200);
-    }
-
-    private function processarCheckoutSuccessChatMedia(Request $request)
-    {
-        $purchase = ChatMediaPurchase::where('order_nsu', $request->order_nsu)->first();
-
-        if (! $purchase) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Compra de pacote não encontrada',
-                'type' => 'chat_media',
-            ], 404);
-        }
-
-        $purchase->update([
-            'capture_method' => $request->capture_method,
-            'transaction_nsu' => $request->transaction_nsu,
-            'invoice_slug' => $request->slug,
-            'receipt_url' => $request->receipt_url,
-        ]);
-
-        try {
-            $infinitePayResponse = Http::post(config('services.infinitepay.payment_check_url'), [
-                'handle' => config('services.infinitepay.handle'),
-                'order_nsu' => $request->order_nsu,
-                'transaction_nsu' => $request->transaction_nsu,
-                'slug' => $request->slug,
-            ]);
-
-            if (! $infinitePayResponse->successful()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Erro ao consultar status na InfinitePay',
-                    'type' => 'chat_media',
-                ], 400);
-            }
-
-            $infinitePayData = $infinitePayResponse->json();
-            $wasApproved = $purchase->status === 'aprovado';
-
-            if (isset($infinitePayData['paid']) && $infinitePayData['paid'] && ! $wasApproved) {
-                DB::transaction(function () use ($purchase, $infinitePayData) {
-                    $purchase->update([
-                        'status' => 'aprovado',
-                        'payment_date' => now(),
-                        'paid_amount' => isset($infinitePayData['paid_amount'])
-                            ? $infinitePayData['paid_amount'] / 100
-                            : ($infinitePayData['amount'] ?? 0) / 100,
-                        'installments' => $infinitePayData['installments'] ?? $purchase->installments,
-                    ]);
-
-                    $this->creditChatPackagePurchase($purchase);
-                });
-            }
-
-            $purchase->refresh();
-            $user = User::find($purchase->user_id);
-
-            return response()->json($this->withCheckoutAuth([
-                'success' => true,
-                'message' => 'Pacote chat processado',
-                'type' => 'chat_media',
-                'assinatura' => [
-                    'id' => $purchase->id,
-                    'status' => $purchase->status,
-                    'order_nsu' => $purchase->order_nsu,
-                    'transaction_nsu' => $purchase->transaction_nsu,
-                    'paid_amount' => $purchase->paid_amount,
-                    'credits' => $purchase->credits,
-                    'package_type' => $purchase->package_type ?? 'media',
-                    'quantity' => $purchase->quantity ?? 1,
-                    'media_credits' => (int) ($user?->chat_media_credits ?? 0),
-                    'audio_credits' => (int) ($user?->chat_audio_credits ?? 0),
-                ],
-            ], $user, $purchase->status === 'aprovado'));
-        } catch (\Exception $e) {
-            Log::error('[CHAT] Erro checkout success pacote chat:', ['erro' => $e->getMessage()]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Erro ao processar pacote chat',
-                'type' => 'chat_media',
-            ], 500);
-        }
     }
 
     private function processarWebhookChamadaVideo(Request $request)
@@ -1110,93 +884,6 @@ class AssinaturaController extends Controller
         return response()->json(['message' => 'Webhook de chamada de vídeo processado com sucesso'], 200);
     }
 
-    private function processarCheckoutSuccessChamadaVideo(Request $request)
-    {
-        $chamada = ChamadaVideo::where('order_nsu', $request->order_nsu)->first();
-
-        if (! $chamada) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Chamada de vídeo não encontrada',
-                'type' => 'video_call',
-            ], 404);
-        }
-
-        $chamada->update([
-            'capture_method' => $request->capture_method,
-            'transaction_nsu' => $request->transaction_nsu,
-            'invoice_slug' => $request->slug,
-            'receipt_url' => $request->receipt_url,
-        ]);
-
-        try {
-            $infinitePayResponse = Http::post(config('services.infinitepay.payment_check_url'), [
-                'handle' => config('services.infinitepay.handle'),
-                'order_nsu' => $request->order_nsu,
-                'transaction_nsu' => $request->transaction_nsu,
-                'slug' => $request->slug,
-            ]);
-
-            if (! $infinitePayResponse->successful()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Erro ao consultar status na InfinitePay',
-                    'type' => 'video_call',
-                ], 400);
-            }
-
-            $infinitePayData = $infinitePayResponse->json();
-            $wasApproved = $chamada->status === 'aprovado';
-
-            if (isset($infinitePayData['paid']) && $infinitePayData['paid'] && ! $wasApproved) {
-                DB::transaction(function () use ($chamada, $infinitePayData) {
-                    $chamada->update([
-                        'status' => 'aprovado',
-                        'payment_date' => now(),
-                        'paid_amount' => isset($infinitePayData['paid_amount'])
-                            ? $infinitePayData['paid_amount'] / 100
-                            : ($infinitePayData['amount'] ?? 0) / 100,
-                        'installments' => $infinitePayData['installments'] ?? $chamada->installments,
-                    ]);
-                });
-
-                try {
-                    ChamadaVideoController::markPaidAndNotify($chamada->fresh());
-                } catch (\Throwable $e) {
-                    Log::error('[CHAT] Falha ao enviar card pago (checkout success):', [
-                        'chamada_id' => $chamada->id,
-                        'erro' => $e->getMessage(),
-                    ]);
-                }
-            }
-
-            $chamada->refresh();
-
-            return response()->json($this->withCheckoutAuth([
-                'success' => true,
-                'message' => 'Chamada de vídeo processada',
-                'type' => 'video_call',
-                'assinatura' => [
-                    'id' => $chamada->id,
-                    'status' => $chamada->status,
-                    'order_nsu' => $chamada->order_nsu,
-                    'transaction_nsu' => $chamada->transaction_nsu,
-                    'paid_amount' => $chamada->paid_amount,
-                    'titulo' => $chamada->titulo,
-                    'conversation_id' => $chamada->conversation_id,
-                ],
-            ], User::find($chamada->subscriber_id), $chamada->status === 'aprovado'));
-        } catch (\Exception $e) {
-            Log::error('[CHAT] Erro checkout success chamada vídeo:', ['erro' => $e->getMessage()]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Erro ao processar chamada de vídeo',
-                'type' => 'video_call',
-            ], 500);
-        }
-    }
-
     private function processarWebhookPresentinho(Request $request)
     {
         $presentinho = Presentinho::where('order_nsu', $request->order_nsu)->first();
@@ -1239,93 +926,6 @@ class AssinaturaController extends Controller
         ]);
 
         return response()->json(['message' => 'Webhook de presentinho processado com sucesso'], 200);
-    }
-
-    private function processarCheckoutSuccessPresentinho(Request $request)
-    {
-        $presentinho = Presentinho::where('order_nsu', $request->order_nsu)->first();
-
-        if (! $presentinho) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Presentinho não encontrado',
-                'type' => 'presentinho',
-            ], 404);
-        }
-
-        $presentinho->update([
-            'capture_method' => $request->capture_method,
-            'transaction_nsu' => $request->transaction_nsu,
-            'invoice_slug' => $request->slug,
-            'receipt_url' => $request->receipt_url,
-        ]);
-
-        try {
-            $infinitePayResponse = Http::post(config('services.infinitepay.payment_check_url'), [
-                'handle' => config('services.infinitepay.handle'),
-                'order_nsu' => $request->order_nsu,
-                'transaction_nsu' => $request->transaction_nsu,
-                'slug' => $request->slug,
-            ]);
-
-            if (! $infinitePayResponse->successful()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Erro ao consultar status na InfinitePay',
-                    'type' => 'presentinho',
-                ], 400);
-            }
-
-            $infinitePayData = $infinitePayResponse->json();
-            $wasApproved = $presentinho->status === 'aprovado';
-
-            if (isset($infinitePayData['paid']) && $infinitePayData['paid'] && ! $wasApproved) {
-                DB::transaction(function () use ($presentinho, $infinitePayData) {
-                    $presentinho->update([
-                        'status' => 'aprovado',
-                        'payment_date' => now(),
-                        'paid_amount' => isset($infinitePayData['paid_amount'])
-                            ? $infinitePayData['paid_amount'] / 100
-                            : ($infinitePayData['amount'] ?? 0) / 100,
-                        'installments' => $infinitePayData['installments'] ?? $presentinho->installments,
-                    ]);
-                });
-
-                try {
-                    PresentinhoController::markPaidAndNotify($presentinho->fresh());
-                } catch (\Throwable $e) {
-                    Log::error('[CHAT] Falha ao enviar card do presentinho (checkout success):', [
-                        'presentinho_id' => $presentinho->id,
-                        'erro' => $e->getMessage(),
-                    ]);
-                }
-            }
-
-            $presentinho->refresh();
-
-            return response()->json($this->withCheckoutAuth([
-                'success' => true,
-                'message' => 'Presentinho processado',
-                'type' => 'presentinho',
-                'assinatura' => [
-                    'id' => $presentinho->id,
-                    'status' => $presentinho->status,
-                    'order_nsu' => $presentinho->order_nsu,
-                    'transaction_nsu' => $presentinho->transaction_nsu,
-                    'paid_amount' => $presentinho->paid_amount,
-                    'valor' => $presentinho->valor,
-                    'conversation_id' => $presentinho->conversation_id,
-                ],
-            ], User::find($presentinho->subscriber_id), $presentinho->status === 'aprovado'));
-        } catch (\Exception $e) {
-            Log::error('[CHAT] Erro checkout success presentinho:', ['erro' => $e->getMessage()]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Erro ao processar presentinho',
-                'type' => 'presentinho',
-            ], 500);
-        }
     }
 
     private function processarWebhookConteudoExclusivo(Request $request)
@@ -1372,91 +972,4 @@ class AssinaturaController extends Controller
         return response()->json(['message' => 'Webhook de conteúdo exclusivo processado com sucesso'], 200);
     }
 
-    private function processarCheckoutSuccessConteudoExclusivo(Request $request)
-    {
-        $pedido = ConteudoExclusivo::where('order_nsu', $request->order_nsu)->first();
-
-        if (! $pedido) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Conteúdo exclusivo não encontrado',
-                'type' => 'conteudo_exclusivo',
-            ], 404);
-        }
-
-        $pedido->update([
-            'capture_method' => $request->capture_method,
-            'transaction_nsu' => $request->transaction_nsu,
-            'invoice_slug' => $request->slug,
-            'receipt_url' => $request->receipt_url,
-        ]);
-
-        try {
-            $infinitePayResponse = Http::post(config('services.infinitepay.payment_check_url'), [
-                'handle' => config('services.infinitepay.handle'),
-                'order_nsu' => $request->order_nsu,
-                'transaction_nsu' => $request->transaction_nsu,
-                'slug' => $request->slug,
-            ]);
-
-            if (! $infinitePayResponse->successful()) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Erro ao consultar status na InfinitePay',
-                    'type' => 'conteudo_exclusivo',
-                ], 400);
-            }
-
-            $infinitePayData = $infinitePayResponse->json();
-            $wasApproved = $pedido->status === 'aprovado';
-
-            if (isset($infinitePayData['paid']) && $infinitePayData['paid'] && ! $wasApproved) {
-                DB::transaction(function () use ($pedido, $infinitePayData) {
-                    $pedido->update([
-                        'status' => 'aprovado',
-                        'payment_date' => now(),
-                        'paid_amount' => isset($infinitePayData['paid_amount'])
-                            ? $infinitePayData['paid_amount'] / 100
-                            : ($infinitePayData['amount'] ?? 0) / 100,
-                        'installments' => $infinitePayData['installments'] ?? $pedido->installments,
-                    ]);
-                });
-
-                try {
-                    ConteudoExclusivoController::markPaidAndNotify($pedido->fresh());
-                } catch (\Throwable $e) {
-                    Log::error('[CHAT] Falha ao enviar card do conteúdo exclusivo (checkout success):', [
-                        'conteudo_exclusivo_id' => $pedido->id,
-                        'erro' => $e->getMessage(),
-                    ]);
-                }
-            }
-
-            $pedido->refresh();
-
-            return response()->json($this->withCheckoutAuth([
-                'success' => true,
-                'message' => 'Conteúdo exclusivo processado',
-                'type' => 'conteudo_exclusivo',
-                'assinatura' => [
-                    'id' => $pedido->id,
-                    'status' => $pedido->status,
-                    'order_nsu' => $pedido->order_nsu,
-                    'transaction_nsu' => $pedido->transaction_nsu,
-                    'paid_amount' => $pedido->paid_amount,
-                    'valor' => $pedido->valor,
-                    'tipo' => $pedido->tipo,
-                    'conversation_id' => $pedido->conversation_id,
-                ],
-            ], User::find($pedido->subscriber_id), $pedido->status === 'aprovado'));
-        } catch (\Exception $e) {
-            Log::error('[CHAT] Erro checkout success conteúdo exclusivo:', ['erro' => $e->getMessage()]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Erro ao processar conteúdo exclusivo',
-                'type' => 'conteudo_exclusivo',
-            ], 500);
-        }
-    }
 }

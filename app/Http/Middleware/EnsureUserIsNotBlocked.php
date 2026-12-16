@@ -14,7 +14,7 @@ class EnsureUserIsNotBlocked
         $user = $request->user() ?: Auth::guard('sanctum')->user();
 
         if ($user && $user->is_blocked) {
-            $user->tokens()->delete();
+            $user->revokeAccessTokens();
 
             return response()->json([
                 'message' => 'Sua conta está bloqueada.',

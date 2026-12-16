@@ -9,6 +9,7 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Validation\ValidationException;
 
@@ -56,11 +57,10 @@ class PasswordResetController extends Controller
         $status = Password::reset(
             $request->only('email', 'password', 'password_confirmation', 'token'),
             function (User $user, string $password): void {
-                $user->forceFill([
-                    'password' => $password,
-                ])->save();
-
-                $user->tokens()->delete();
+                DB::transaction(function () use ($user, $password): void {
+                    $user->forceFill(['password' => $password])->save();
+                    $user->revokeAccessTokens();
+                });
 
                 Mail::to($user->email)->send(new PasswordChangedMail($user));
             }

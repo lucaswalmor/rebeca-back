@@ -35,7 +35,7 @@ class CreditService
             $locked->creditos = round((float) $locked->creditos + $amount, 2);
             $locked->save();
 
-            return CreditTransaction::create([
+            $transaction = CreditTransaction::create([
                 'user_id' => $locked->id,
                 'tipo' => $tipo,
                 'valor' => $amount,
@@ -45,6 +45,15 @@ class CreditService
                 'descricao' => $descricao,
                 'order_nsu' => $orderNsu,
             ]);
+
+            if ($referenciaTipo === 'admin_ajuste') {
+                app(SecurityAudit::class)->record(SecurityAudit::MANUAL_CREDIT, $locked->id, $referenciaId, [
+                    'quantity' => (int) $amount,
+                    'transaction_id' => (int) $transaction->id,
+                ]);
+            }
+
+            return $transaction;
         });
     }
 

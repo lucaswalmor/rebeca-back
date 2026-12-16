@@ -5,6 +5,9 @@ namespace App\Models;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Auth\MustVerifyEmail as MustVerifyEmailTrait;
 use App\Mail\PasswordResetMail;
+use App\Services\SecurityAudit;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -14,7 +17,17 @@ use Laravel\Sanctum\HasApiTokens; // Adicione esta linha
 class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<\Database\Factories\UserFactory> */
-    use HasApiTokens, HasFactory, Notifiable, MustVerifyEmailTrait;
+    use HasApiTokens, HasFactory, Notifiable, MustVerifyEmailTrait, SoftDeletes;
+
+    public function revokeAccessTokens(): void
+    {
+        DB::transaction(function (): void {
+            $count = $this->tokens()->delete();
+            if ($count > 0) {
+                app(SecurityAudit::class)->record(SecurityAudit::TOKEN_REVOKED, $this->id, context: ['count' => $count]);
+            }
+        });
+    }
 
     /**
      * The attributes that are mass assignable.

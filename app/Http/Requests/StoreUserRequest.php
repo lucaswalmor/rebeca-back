@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Rules\UniqueNickname;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreUserRequest extends FormRequest
@@ -24,7 +25,7 @@ class StoreUserRequest extends FormRequest
         return [
             'nome' => 'required|string|max:255',
             'sobrenome' => 'required|string|max:255',
-            'apelido' => 'required|string|max:255',
+            'apelido' => ['bail', 'required', 'string', 'max:255', new UniqueNickname],
             'email' => 'required|string|email|max:255|unique:users',
             'password' => 'required|string|min:6',
             'telefone' => 'required|string|max:20',

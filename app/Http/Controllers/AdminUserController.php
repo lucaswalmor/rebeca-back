@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
 
 class AdminUserController extends Controller
 {
@@ -16,16 +17,20 @@ class AdminUserController extends Controller
         ]);
 
         $actor = $request->user();
-        $old = [
-            'is_admin' => (bool) $user->is_admin,
-            'is_blocked' => (bool) $user->is_blocked,
-        ];
+        [$user, $old] = DB::transaction(function () use ($user, $validated): array {
+            $user = User::query()->lockForUpdate()->findOrFail($user->id);
+            $old = [
+                'is_admin' => (bool) $user->is_admin,
+                'is_blocked' => (bool) $user->is_blocked,
+            ];
+            $user->is_admin = (bool) $validated['is_admin'];
+            if (array_key_exists('is_blocked', $validated)) {
+                $user->is_blocked = (bool) $validated['is_blocked'];
+            }
+            $user->save();
 
-        $user->is_admin = (bool) $validated['is_admin'];
-        if (array_key_exists('is_blocked', $validated)) {
-            $user->is_blocked = (bool) $validated['is_blocked'];
-        }
-        $user->save();
+            return [$user, $old];
+        });
 
         Log::warning('admin_user_privileges_changed', [
             'actor_user_id' => $actor?->id,

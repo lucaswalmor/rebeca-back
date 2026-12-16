@@ -1,4 +1,4 @@
-FROM php:8.3-fpm
+FROM php:8.3.30-fpm
 
 RUN apt-get update && apt-get install -y \
     nginx \
@@ -13,11 +13,12 @@ RUN apt-get update && apt-get install -y \
     libzip-dev \
     && docker-php-ext-install pdo pdo_mysql mbstring exif pcntl bcmath gd zip
 
-COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
+COPY --from=composer:2.9.5 /usr/bin/composer /usr/bin/composer
 
-# ✅ Configurações PHP para upload grande
-RUN echo "upload_max_filesize=2048M" > /usr/local/etc/php/conf.d/uploads.ini \
- && echo "post_max_size=2100M" >> /usr/local/etc/php/conf.d/uploads.ini \
+# Limites globais do PHP; Nginx aplica um limite menor nas demais rotas.
+RUN echo "upload_max_filesize=100M" > /usr/local/etc/php/conf.d/uploads.ini \
+ && echo "post_max_size=2016M" >> /usr/local/etc/php/conf.d/uploads.ini \
+ && echo "max_file_uploads=20" >> /usr/local/etc/php/conf.d/uploads.ini \
  && echo "memory_limit=512M" >> /usr/local/etc/php/conf.d/uploads.ini \
  && echo "max_execution_time=600" >> /usr/local/etc/php/conf.d/uploads.ini \
  && echo "max_input_time=600" >> /usr/local/etc/php/conf.d/uploads.ini
@@ -33,9 +34,8 @@ RUN chown -R www-data:www-data /var/www/storage /var/www/bootstrap/cache
 
 COPY docker/nginx.conf /etc/nginx/sites-available/default
 
+COPY docker/rebeca-fastcgi.conf /etc/nginx/rebeca-fastcgi.conf
+COPY docker/entrypoint.sh /usr/local/bin/rebeca-entrypoint
+
 EXPOSE 80
-CMD php artisan config:clear && \
-    php artisan key:generate --force && \
-    php artisan migrate --force && \
-    php-fpm -D && \
-    nginx -g "daemon off;"
+CMD ["sh", "/usr/local/bin/rebeca-entrypoint"]

@@ -3,6 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\SecurityAudit;
+use App\Rules\UniqueNickname;
+use Illuminate\Support\Facades\DB;
+use Laravel\Sanctum\PersonalAccessToken;
 use Illuminate\Http\Request;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Support\Facades\Hash;
@@ -36,10 +40,12 @@ class AuthController extends Controller
             ]);
         }
 
-        // Cria o token de autenticação
-        $token = $user->createToken('auth-token')->plainTextToken;
+        return DB::transaction(function () use ($user, $request) {
+            $token = $user->createToken('auth-token')->plainTextToken;
+            app(SecurityAudit::class)->recordLogin($user, $request);
 
-        return response()->json($this->buildAuthResponse($user, $token));
+            return response()->json($this->buildAuthResponse($user, $token));
+        });
     }
 
     /**
@@ -47,7 +53,7 @@ class AuthController extends Controller
      */
     public function buildAuthResponse(User $user, ?string $token = null): array
     {
-        $token ??= $user->createToken('checkout-restore')->plainTextToken;
+        $token ??= DB::transaction(fn () => $user->createToken('checkout-restore')->plainTextToken);
         $userData = $this->prepareUserData($user);
 
         if (! $user->isAdmin()) {
@@ -184,7 +190,7 @@ class AuthController extends Controller
         $request->validate([
             'nome' => 'required|string|max:255',
             'sobrenome' => 'required|string|max:255',
-            'apelido' => 'required|string|max:255',
+            'apelido' => ['bail', 'required', 'string', 'max:255', new UniqueNickname],
             'email' => 'required|string|email|max:255|unique:users',
             'password' => 'required|string|min:6',
             'telefone' => 'required|string|max:20',
@@ -241,7 +247,10 @@ class AuthController extends Controller
     public function logout(Request $request)
     {
         // Revoga somente o token utilizado nesta sessão.
-        $request->user()->currentAccessToken()?->delete();
+        $token = $request->user()->currentAccessToken();
+        if ($token instanceof PersonalAccessToken) {
+            DB::transaction(fn () => $token->delete());
+        }
 
         return response()->json([
             'message' => 'Logout realizado com sucesso.',
