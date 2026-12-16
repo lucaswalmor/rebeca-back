@@ -4,12 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StorePostRequest;
 use App\Http\Requests\UpdatePostRequest;
+use App\Http\Resources\PostCommentData;
 use App\Jobs\NotifySubscribersOfNewPost;
 use App\Models\Post;
 use App\Models\PostCompra;
 use App\Models\PostMedia;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -27,7 +29,7 @@ class PostController extends Controller
         $page = (int) $request->query('page', 1);
         $perPage = (int) $request->query('per_page', 20);
 
-        $query = Post::with(['user', 'media', 'likes', 'comments.reply.user'])
+        $query = Post::with(['user:id,nome,sobrenome,apelido,path_img_avatar', 'media', 'comments.user:id,apelido,path_img_avatar', 'comments.reply.user:id,apelido'])
             ->where('status', 'ativo');
 
         $total = $query->count();
@@ -75,7 +77,7 @@ class PostController extends Controller
         $dateFrom = $request->query('date_from');
         $dateTo = $request->query('date_to');
 
-        $query = Post::query()->with(['user', 'media', 'likes', 'comments.reply.user']);
+        $query = Post::query()->with(['user:id,nome,sobrenome,apelido,path_img_avatar', 'media', 'comments.user:id,apelido,path_img_avatar', 'comments.reply.user:id,apelido']);
 
         if ($visibility === 'inactive') {
             $query->onlyTrashed();
@@ -148,7 +150,7 @@ class PostController extends Controller
     public function show(string $id, Request $request)
     {
         $user = $this->resolveUser($request);
-        $post = Post::with(['user', 'media', 'likes', 'comments.reply.user'])
+        $post = Post::with(['user:id,nome,sobrenome,apelido,path_img_avatar', 'media', 'comments.user:id,apelido,path_img_avatar', 'comments.reply.user:id,apelido'])
             ->findOrFail($id);
 
         $hasPreviewAccess = $this->userHasPreviewAccess($user);
@@ -224,7 +226,7 @@ class PostController extends Controller
             'status' => 'ativo',
         ])->save();
 
-        $post->load(['user', 'media', 'likes', 'comments.reply.user']);
+        $post->load(['user:id,nome,sobrenome,apelido,path_img_avatar', 'media', 'comments.user:id,apelido,path_img_avatar', 'comments.reply.user:id,apelido']);
 
         return response()->json([
             'message' => 'Post repostado com sucesso.',
@@ -503,7 +505,9 @@ class PostController extends Controller
             $hasFullAccess = false;
         }
 
-        $postData = $post->toArray();
+        $postData = Arr::only($post->attributesToArray(), [
+            'id', 'user_id', 'tipo_post', 'description', 'created_at', 'updated_at',
+        ]);
         $postData['isLiked'] = $user ? $post->is_liked : false;
         $postData['likes'] = $post->likes_count;
         $postData['comments_count'] = $post->comments->count();
@@ -528,25 +532,7 @@ class PostController extends Controller
             $postData['user_apelido'] = $post->user->apelido;
         }
 
-        $postData['comments'] = $post->comments->map(function ($comment) {
-            $commentData = $comment->toArray();
-            $commentData['avatar'] = $comment->user->path_img_avatar;
-            $commentData['name'] = $comment->user->apelido ?? ($comment->user->nome.' '.$comment->user->sobrenome);
-            $commentData['timeAgo'] = $comment->time_ago;
-            $commentData['user_id'] = $comment->user_id;
-            if ($comment->reply) {
-                $commentData['reply'] = [
-                    'id' => $comment->reply->id,
-                    'name' => $comment->reply->user->nome.' '.$comment->reply->user->sobrenome,
-                    'comment' => $comment->reply->reply,
-                    'createdAt' => $comment->reply->created_at->toISOString(),
-                    'timeAgo' => $comment->reply->time_ago,
-                    'user_id' => $comment->reply->user_id,
-                ];
-            }
-
-            return $commentData;
-        });
+        $postData['comments'] = $post->comments->map(PostCommentData::from(...))->values();
 
         return $postData;
     }

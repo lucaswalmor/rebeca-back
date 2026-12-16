@@ -299,4 +299,42 @@ class PostAccessTest extends TestCase
         $this->assertSame(1, $data['media_count']);
         $this->assertNotNull($data['preview']);
     }
+
+    public function test_feed_response_contains_only_presentation_data_for_authors_and_comments(): void
+    {
+        $admin = $this->createUser(['is_admin' => true, 'apelido' => 'owner']);
+        $reader = $this->createUser(['apelido' => 'reader']);
+        $post = $this->createPostWithMedia($admin);
+        $comment = $post->comments()->create(['user_id' => $reader->id, 'comment' => 'Olá']);
+        $comment->reply()->create(['user_id' => $admin->id, 'reply' => 'Oi']);
+
+        $this->getJson('/api/posts')
+            ->assertOk()
+            ->assertJsonPath('data.0.user_apelido', 'owner')
+            ->assertJsonPath('data.0.comments.0.name', 'reader')
+            ->assertJsonPath('data.0.comments.0.avatar', null)
+            ->assertJsonPath('data.0.comments.0.reply.name', 'owner')
+            ->assertJsonMissingPath('data.0.user')
+            ->assertJsonMissingPath('data.0.comments.0.user')
+            ->assertJsonMissingPath('data.0.comments.0.reply.user')
+            ->assertJsonMissing(['email' => $admin->email])
+            ->assertJsonMissing(['email' => $reader->email])
+            ->assertJsonCount(0, 'data.0.media');
+
+        Sanctum::actingAs($admin);
+        $this->getJson('/api/posts/admin/all')
+            ->assertOk()
+            ->assertJsonPath('data.0.has_full_access', true)
+            ->assertJsonCount(3, 'data.0.media')
+            ->assertJsonMissingPath('data.0.user')
+            ->assertJsonMissingPath('data.0.comments.0.user');
+
+        $this->getJson("/api/posts/{$post->id}/comments")
+            ->assertOk()
+            ->assertJsonPath('data.0.name', 'reader')
+            ->assertJsonPath('data.0.reply.comment', 'Oi')
+            ->assertJsonMissingPath('data.0.user')
+            ->assertJsonMissingPath('data.0.reply.user');
+    }
+
 }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreCommentRequest;
+use App\Http\Resources\PostCommentData;
 use App\Models\Comment;
 use App\Models\Post;
 
@@ -14,30 +15,12 @@ class CommentController extends Controller
     public function index(string $postId)
     {
         $post = Post::findOrFail($postId);
-        $comments = Comment::with(['user', 'reply.user'])
+        $comments = Comment::with(['user:id,apelido,path_img_avatar', 'reply.user:id,apelido'])
             ->where('post_id', $postId)
             ->orderBy('created_at', 'desc')
             ->get();
 
-        $comments = $comments->map(function ($comment) {
-            $commentData = $comment->toArray();
-            $commentData['avatar'] = $comment->user->path_img_avatar;
-            $commentData['name'] = $comment->user->apelido ?: 'usuario-'.$comment->user_id;
-            $commentData['timeAgo'] = $comment->time_ago;
-            $commentData['user_id'] = $comment->user_id;
-            if ($comment->reply) {
-                $commentData['reply'] = [
-                    'id' => $comment->reply->id,
-                    'name' => $comment->reply->user->apelido ?: 'usuario-'.$comment->reply->user_id,
-                    'comment' => $comment->reply->reply,
-                    'createdAt' => $comment->reply->created_at->toISOString(),
-                    'timeAgo' => $comment->reply->time_ago,
-                    'user_id' => $comment->reply->user_id,
-                ];
-            }
-
-            return $commentData;
-        });
+        $comments = $comments->map(PostCommentData::from(...))->values();
 
         return response()->json([
             'data' => $comments,
@@ -57,13 +40,9 @@ class CommentController extends Controller
             'comment' => $request->validated()['comment'],
         ]);
 
-        $comment->load(['user', 'reply.user']);
+        $comment->load(['user:id,apelido,path_img_avatar', 'reply.user:id,apelido']);
 
-        $commentData = $comment->toArray();
-        $commentData['avatar'] = $comment->user->path_img_avatar ?? 'https://primefaces.org/cdn/primevue/images/avatar/amyelsner.png';
-        $commentData['name'] = $comment->user->apelido ?: 'usuario-'.$comment->user_id;
-        $commentData['timeAgo'] = $comment->time_ago;
-        $commentData['user_id'] = $comment->user_id;
+        $commentData = PostCommentData::from($comment);
 
         return response()->json([
             'message' => 'Comentário criado com sucesso.',
