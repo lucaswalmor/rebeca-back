@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class PostCompraController extends Controller
 {
@@ -66,7 +67,7 @@ class PostCompraController extends Controller
             }
 
             try {
-                $orderNsu = $compraPendente->order_nsu ?: 'post-'.$compraPendente->id.'-'.(string) str()->uuid();
+                $orderNsu = $compraPendente->order_nsu ?: 'post-'.$compraPendente->id.'-'.(string) Str::uuid();
                 $compraPendente->update(['order_nsu' => $orderNsu]);
 
                 $checkout = Http::timeout(15)->post(config('services.infinitepay.links_url'), [
